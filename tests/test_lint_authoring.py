@@ -1171,6 +1171,14 @@ def test_wikilinks_report_by_the_host_resolution() -> None:
     assert source[missing.column - 1 : missing.end_column - 1] == "notes"
 
 
+def test_wikilink_ambiguous_resolution_requires_candidates() -> None:
+    with pytest.raises(KeyError, match="candidates"):
+        lint_text(
+            "See [[moduli]].\n",
+            options(wikilink_context({"moduli": {"status": "ambiguous"}})),
+        )
+
+
 def test_wikilinks_without_host_context_report_nothing() -> None:
     diagnostics = lint_text(
         "See [[../a/cusp-chain.md#Main result|the chain]] and [[notes]].\n",

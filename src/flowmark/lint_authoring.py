@@ -1069,8 +1069,10 @@ def _delimiter_macro_candidates(
     grouped: dict[tuple[str, str], list[_MacroDefinition]] = {}
     for definition in definitions:
         signature = _delimiter_signature(definition)
-        if signature is not None and definition.name in _HOUSE_DELIMITER_NAMES.get(
-            signature, ()
+        if (
+            signature is not None
+            and signature in _HOUSE_DELIMITER_NAMES
+            and definition.name in _HOUSE_DELIMITER_NAMES[signature]
         ):
             grouped.setdefault(signature, []).append(definition)
     return {
@@ -2800,9 +2802,7 @@ def _wikilink_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
         if rule == "link/ambiguous-wikilink" and status == "ambiguous":
             candidates = [
                 _mapping(candidate)
-                for candidate in cast(
-                    Sequence[object], resolution.get("candidates", ())
-                )
+                for candidate in cast(Sequence[object], resolution["candidates"])
             ]
             findings.append(
                 RuleFinding(
