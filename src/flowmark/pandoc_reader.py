@@ -12,7 +12,9 @@ from typing import cast
 
 from flowmark.pandoc_dialect import PANDOC_FORMAT
 
-PandocJson = str | int | float | bool | None | list["PandocJson"] | dict[str, "PandocJson"]
+PandocJson = (
+    str | int | float | bool | None | list["PandocJson"] | dict[str, "PandocJson"]
+)
 
 
 class PandocUnavailableError(RuntimeError):
@@ -21,6 +23,63 @@ class PandocUnavailableError(RuntimeError):
 
 class PandocParseError(ValueError):
     """Pandoc rejected the Markdown input."""
+
+
+class PandocResourceError(PandocParseError):
+    """The reader could not complete within Flowmark's resource limits."""
+
+
+PANDOC_PARSE_TIMEOUT_SECONDS = 10
+PANDOC_HEAP_LIMIT_MIB = 512
+
+
+def run_pandoc_reader(
+    pandoc_exe: str,
+    reader_format: str,
+    source: str,
+    *,
+    timeout_seconds: float = PANDOC_PARSE_TIMEOUT_SECONDS,
+    heap_limit_mib: int = PANDOC_HEAP_LIMIT_MIB,
+) -> subprocess.CompletedProcess[str]:
+    """Run the exact Markdown reader with independent time and GHC heap limits.
+
+    The heap bound is not a bound on total process RSS. Invoke the native
+    Pandoc executable directly, without moving it out of the caller's process
+    group: an editor cancelling Flowmark must also reach its Pandoc child.
+    subprocess.run kills and waits for that child on timeout.
+    """
+    command = [
+        pandoc_exe,
+        "+RTS",
+        f"-M{heap_limit_mib}M",
+        "-RTS",
+        "-f",
+        reader_format,
+        "-t",
+        "json",
+    ]
+    try:
+        result = subprocess.run(
+            command,
+            input=source,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout_seconds,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise PandocResourceError(
+            f"Pandoc Markdown reader exceeded its {timeout_seconds:g} second time limit; "
+            "no complete parse is available."
+        ) from error
+    if result.returncode == 251 and "heap exhausted" in result.stderr.casefold():
+        raise PandocResourceError(
+            f"Pandoc Markdown reader exceeded its {heap_limit_mib} MiB heap limit; "
+            "no complete parse is available."
+        )
+    if result.returncode != 0 and not result.stderr.strip():
+        result.stderr = f"Pandoc Markdown reader exited with status {result.returncode} without a complete parse."
+    return result
 
 
 @dataclass(frozen=True)
@@ -46,7 +105,9 @@ def pandoc_executable() -> str:
     name = os.environ.get("FLOWMARK_PANDOC", "pandoc-flowmark")
     executable = shutil.which(name)
     if executable is None:
-        raise PandocUnavailableError(f"Flowmark requires the source-position Pandoc reader `{name}`.")
+        raise PandocUnavailableError(
+            f"Flowmark requires the source-position Pandoc reader `{name}`."
+        )
     return executable
 
 
@@ -56,13 +117,7 @@ def reader_json(pandoc_exe: str, reader_format: str, source: str) -> str:
     Pandoc's JSON reading of `source`. Formatting passes that change nothing leave
     the text as it was, so the next pass reuses this reading.
     """
-    result = subprocess.run(
-        [pandoc_exe, "-f", reader_format, "-t", "json"],
-        input=source,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = run_pandoc_reader(pandoc_exe, reader_format, source)
     if result.returncode:
         raise PandocParseError(result.stderr.strip())
     return result.stdout
@@ -111,7 +166,12 @@ def _settle_ranges(value: PandocJson, lines: list[str]) -> None:
         eof = (len(lines), len(lines[-1]) + 1)
         if (start.line, start.column) <= eof < (end.line, end.column):
             end = SourcePoint(*eof)
-        if value.get("t") == "Div" and end.column > 1 and end.line <= len(lines) and end.column == len(lines[end.line - 1]) + 1:
+        if (
+            value.get("t") == "Div"
+            and end.column > 1
+            and end.line <= len(lines)
+            and end.column == len(lines[end.line - 1]) + 1
+        ):
             end = SourcePoint(end.line + 1, 1)
         if SourceRange(start, end) != position:
             content = cast(list[PandocJson], value["c"])
@@ -179,7 +239,11 @@ def source_position(value: PandocJson) -> SourceRange | None:
 
 
 def located_nodes(value: PandocJson) -> list[LocatedNode]:
-    """Return source annotated blocks and inlines in document order."""
+    """Return source annotated blocks and inlines in document order.
+
+    A bracketed literal can have several individually sourced children,
+    while its own delimiters have no child positions. Retain that span.
+    """
     nodes: list[LocatedNode] = []
 
     def visit(item: PandocJson, ancestors: tuple[str, ...]) -> None:
@@ -191,12 +255,12 @@ def located_nodes(value: PandocJson) -> list[LocatedNode]:
             if len(children) == 1 and isinstance(children[0], dict):
                 nodes.append(LocatedNode(position, children[0], ancestors))
             elif wrapper["t"] == "Span" and len(children) > 1:
-                # A bracketed literal can have several individually sourced
-                # children, while its own delimiters have no child positions.
                 nodes.append(LocatedNode(position, wrapper, ancestors))
         if isinstance(item, dict):
             node_type = item.get("t")
-            nested_ancestors = ancestors + (node_type,) if isinstance(node_type, str) else ancestors
+            nested_ancestors = (
+                ancestors + (node_type,) if isinstance(node_type, str) else ancestors
+            )
             for child in item.values():
                 visit(child, nested_ancestors)
         elif isinstance(item, list):

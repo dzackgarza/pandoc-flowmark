@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 from dataclasses import dataclass
 from typing import Literal, cast
 
 from flowmark.pandoc_dialect import PANDOC_LINT_FORMAT
-from flowmark.pandoc_reader import PandocUnavailableError, pandoc_executable
+from flowmark.pandoc_reader import (
+    PandocUnavailableError,
+    pandoc_executable,
+    run_pandoc_reader,
+)
 
 type PandocJson = (
     str | int | float | bool | None | list[PandocJson] | dict[str, PandocJson]
@@ -103,13 +106,7 @@ def parse_pandoc_for_lint(text: str) -> PandocLintDocument:
         pandoc = pandoc_executable()
     except PandocUnavailableError as error:
         raise PandocLintUnavailableError(str(error)) from error
-    completed = subprocess.run(
-        [pandoc, "-f", PANDOC_LINT_FORMAT, "-t", "json"],
-        input=text,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    completed = run_pandoc_reader(pandoc, PANDOC_LINT_FORMAT, text)
     messages = _messages(
         completed.stderr, "error" if completed.returncode != 0 else "warning"
     )

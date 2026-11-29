@@ -107,6 +107,20 @@ just install-pandoc-flowmark
 
 `FLOWMARK_PANDOC` names another executable, for example a local build of the fork.
 
+Each Markdown reader invocation has a 10-second wall-clock deadline and a 512 MiB
+GHC heap limit (`+RTS -M512M -RTS`, not a total process RSS limit). A timeout
+terminates and reaps the native reader. The reader stays in Flowmark's process group
+so editor cancellation of that group also reaches Pandoc. Linting reports
+`pandoc/parse-error` for resource exhaustion rather than returning a partial AST
+or treating the document as clean; formatting refuses to write an unreadable
+document. The dialect and source-position semantics are unchanged.
+
+The underlying Markdown-parser pathology is already tracked upstream in
+[Pandoc #1735](https://github.com/jgm/pandoc/issues/1735) and
+[#11687](https://github.com/jgm/pandoc/issues/11687). A synthetic single paragraph
+`"[a*b] " * 48` reproduces the bracket/emphasis interaction without the original
+SageMath document. Use the real reader with a deadline when investigating it.
+
 ## The Note Corpus
 
 `tests/notes` holds excerpts of real notes on which flowmark reported a false
