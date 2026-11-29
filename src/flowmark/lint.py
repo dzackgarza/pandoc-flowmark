@@ -276,9 +276,7 @@ def lint_text(
     validate_rule_settings(registry, settings)
     try:
         pandoc = parse_pandoc_for_lint(text)
-        findings = [
-            _pandoc_message_finding(text, message) for message in pandoc.messages
-        ]
+        findings = [_pandoc_message_finding(text, message) for message in pandoc.messages]
         if pandoc.document is not None:
             findings.extend(
                 run_registered_rules(
@@ -297,11 +295,7 @@ def lint_text(
     except PandocResourceError as error:
         return _diagnostics_from_findings(
             text,
-            [
-                _pandoc_message_finding(
-                    text, PandocMessage("error", str(error), None, None)
-                )
-            ],
+            [_pandoc_message_finding(text, PandocMessage("error", str(error), None, None))],
         )
     findings = apply_rule_policy(findings, registry, settings)
     diagnostics = _diagnostics_from_findings(text, findings)

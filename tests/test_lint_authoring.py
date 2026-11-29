@@ -31,14 +31,8 @@ def compiler_context(diagnostics: list[dict[str, object]]) -> dict[str, object]:
 def test_tex_macro_sources_drive_unknown_and_candidate_rules(tmp_path: Path) -> None:
     macros = tmp_path / "macros"
     macros.mkdir()
-    (macros / "defs.tex").write_text(
-        "\\newcommand{\\RR}{\\mathbb{R}}\n\\newcommand{\\CompilerOnly}[1]{#1}\n"
-    )
-    source = (
-        "TODO: revise.\n\n"
-        "Use $\\epsilon_x + \\epsilon_y + \\varepsilon_z$, "
-        "$\\RR + \\CompilerOnly{x} + \\mathbb{R}$, and $\\DefinitelyMissing$.\n"
-    )
+    (macros / "defs.tex").write_text("\\newcommand{\\RR}{\\mathbb{R}}\n\\newcommand{\\CompilerOnly}[1]{#1}\n")
+    source = "TODO: revise.\n\nUse $\\epsilon_x + \\epsilon_y + \\varepsilon_z$, $\\RR + \\CompilerOnly{x} + \\mathbb{R}$, and $\\DefinitelyMissing$.\n"
     diagnostics = lint_text(
         source,
         options(
@@ -55,36 +49,18 @@ def test_tex_macro_sources_drive_unknown_and_candidate_rules(tmp_path: Path) -> 
     assert "math/notation-consistency" in rules
     assert "math/user-macro-candidates" in rules
     assert "document/authorial-residue" in rules
-    unknown = [
-        diagnostic
-        for diagnostic in diagnostics
-        if diagnostic.rule == "tex/unknown-command"
-    ]
+    unknown = [diagnostic for diagnostic in diagnostics if diagnostic.rule == "tex/unknown-command"]
     assert len(unknown) == 1
     assert unknown[0].data == {"command": "\\DefinitelyMissing", "kind": "unknown"}
-    prefer = next(
-        diagnostic
-        for diagnostic in diagnostics
-        if diagnostic.rule == "math/user-macro-candidates"
-    )
+    prefer = next(diagnostic for diagnostic in diagnostics if diagnostic.rule == "math/user-macro-candidates")
     assert prefer.data == {"candidates": ("\\RR",)}
-    assert (
-        next(
-            d for d in diagnostics if d.rule == "math/notation-consistency"
-        ).severity.value
-        == "info"
-    )
+    assert next(d for d in diagnostics if d.rule == "math/notation-consistency").severity.value == "info"
 
 
 def test_packages_of_pandocs_latex_template_are_loaded() -> None:
     """Pandoc's default LaTeX template loads `amsmath`, `amssymb` and `xcolor`."""
-    source = (
-        "Use $\\operatorname{O}(L) \\cong \\mathbb{Z}$, $\\text{a} \\colon x$, "
-        "and $\\color{red} y$.\n"
-    )
-    assert not any(
-        diagnostic.rule == "tex/unknown-command" for diagnostic in lint_text(source)
-    )
+    source = "Use $\\operatorname{O}(L) \\cong \\mathbb{Z}$, $\\text{a} \\colon x$, and $\\color{red} y$.\n"
+    assert not any(diagnostic.rule == "tex/unknown-command" for diagnostic in lint_text(source))
 
 
 def test_json_macro_source_supplies_names_and_expansions(tmp_path: Path) -> None:
@@ -102,14 +78,8 @@ def test_json_macro_source_supplies_names_and_expansions(tmp_path: Path) -> None
         source,
         options(tex_context({"macro_sources": [str(macros)], "packages": ["amssymb"]})),
     )
-    assert not any(
-        diagnostic.rule == "tex/unknown-command" for diagnostic in diagnostics
-    )
-    assert any(
-        diagnostic.rule == "math/user-macro-candidates"
-        and diagnostic.data == {"candidates": ("\\RR",)}
-        for diagnostic in diagnostics
-    )
+    assert not any(diagnostic.rule == "tex/unknown-command" for diagnostic in diagnostics)
+    assert any(diagnostic.rule == "math/user-macro-candidates" and diagnostic.data == {"candidates": ("\\RR",)} for diagnostic in diagnostics)
 
 
 def test_house_delimiter_rule_uses_only_semantic_delimiter_macros(
@@ -123,17 +93,8 @@ def test_house_delimiter_rule_uses_only_semantic_delimiter_macros(
         "\\newcommand{\\cardinality}[1]{\\left\\lvert #1 \\right\\rvert}\n"
         "\\newcommand{\\norm}[1]{\\left\\lVert #1 \\right\\rVert}\n"
     )
-    source = (
-        "$\\left( x \\right) + \\bigl( y \\bigr) + "
-        "\\left\\lvert G \\right\\rvert + \\left\\lVert v \\right\\rVert$.\n"
-    )
-    diagnostics = [
-        item
-        for item in lint_text(
-            source, options(tex_context({"macro_sources": [str(macros)]}))
-        )
-        if item.rule == "math/house-delimiter-macro"
-    ]
+    source = "$\\left( x \\right) + \\bigl( y \\bigr) + \\left\\lvert G \\right\\rvert + \\left\\lVert v \\right\\rVert$.\n"
+    diagnostics = [item for item in lint_text(source, options(tex_context({"macro_sources": [str(macros)]}))) if item.rule == "math/house-delimiter-macro"]
     assert len(diagnostics) == 4
     replacements = [item.suggestions[0].replacement for item in diagnostics]
     assert replacements == ["\\qty{x}", "\\qty{y}", "\\abs{G}", "\\norm{v}"]
@@ -146,23 +107,9 @@ def test_semantic_macro_arity_requires_braced_required_arguments(
     tmp_path: Path,
 ) -> None:
     macros = tmp_path / "macros.tex"
-    macros.write_text(
-        "\\newcommand{\\disc}[1]{\\operatorname{disc}(#1)}\n"
-        "\\newcommand{\\padiccompletion}[2]{#1_{#2}}\n"
-        "\\newcommand{\\optional}[2][d]{#2}\n"
-    )
-    source = (
-        "$\\disc L + \\disc(L) + \\disc{L} + "
-        "\\padiccompletion R p + \\padiccompletion{R}{p} + "
-        "\\optional{x} + \\optional[q]{x}$.\n"
-    )
-    diagnostics = [
-        item
-        for item in lint_text(
-            source, options(tex_context({"macro_sources": [str(macros)]}))
-        )
-        if item.rule == "tex/macro-arity"
-    ]
+    macros.write_text("\\newcommand{\\disc}[1]{\\operatorname{disc}(#1)}\n\\newcommand{\\padiccompletion}[2]{#1_{#2}}\n\\newcommand{\\optional}[2][d]{#2}\n")
+    source = "$\\disc L + \\disc(L) + \\disc{L} + \\padiccompletion R p + \\padiccompletion{R}{p} + \\optional{x} + \\optional[q]{x}$.\n"
+    diagnostics = [item for item in lint_text(source, options(tex_context({"macro_sources": [str(macros)]}))) if item.rule == "tex/macro-arity"]
     assert len(diagnostics) == 3
     assert [item.severity.value for item in diagnostics] == ["error", "error", "error"]
     assert [item.suggestions[0].replacement for item in diagnostics] == [
@@ -174,18 +121,9 @@ def test_semantic_macro_arity_requires_braced_required_arguments(
 
 def test_manual_cardinality_is_limited_to_named_objects(tmp_path: Path) -> None:
     macros = tmp_path / "macros.tex"
-    macros.write_text(
-        "\\newcommand{\\cardinality}[1]{\\left\\lvert #1 \\right\\rvert}\n"
-        "\\newcommand{\\abs}[1]{\\left\\lvert #1 \\right\\rvert}\n"
-    )
+    macros.write_text("\\newcommand{\\cardinality}[1]{\\left\\lvert #1 \\right\\rvert}\n\\newcommand{\\abs}[1]{\\left\\lvert #1 \\right\\rvert}\n")
     source = "$|G| + \\lvert A_M\\rvert + |x| + \\abs{G}$.\n"
-    diagnostics = [
-        item
-        for item in lint_text(
-            source, options(tex_context({"macro_sources": [str(macros)]}))
-        )
-        if item.rule == "math/manual-cardinality"
-    ]
+    diagnostics = [item for item in lint_text(source, options(tex_context({"macro_sources": [str(macros)]}))) if item.rule == "math/manual-cardinality"]
     assert [item.suggestions[0].replacement for item in diagnostics] == [
         "\\cardinality{G}",
         "\\cardinality{A_M}",
@@ -256,9 +194,7 @@ def test_manual_notation_lists_every_matching_parameterized_macro(
         (r"g(L)", r"\genusgroup{L}"),
     ),
 )
-def test_semantic_macro_rule_catches_common_manual_notation(
-    tmp_path: Path, manual: str, replacement: str
-) -> None:
+def test_semantic_macro_rule_catches_common_manual_notation(tmp_path: Path, manual: str, replacement: str) -> None:
     macros = tmp_path / "semantic.tex"
     names = (
         "signature",
@@ -295,19 +231,9 @@ def test_semantic_macro_rule_catches_common_manual_notation(
 
 def test_semantic_macro_rule_accepts_canonical_calls(tmp_path: Path) -> None:
     macros = tmp_path / "semantic.tex"
-    macros.write_text(
-        "\\newcommand{\\signature}[1]{x}\n"
-        "\\newcommand{\\perpin}[2]{x}\n"
-        "\\newcommand{\\discriminantkernel}[1]{x}\n"
-    )
+    macros.write_text("\\newcommand{\\signature}[1]{x}\n\\newcommand{\\perpin}[2]{x}\n\\newcommand{\\discriminantkernel}[1]{x}\n")
     source = r"Use $\signature{L}$, $\perpin{L}{T}$, and $\discriminantkernel{L}$."
-    assert not [
-        diagnostic
-        for diagnostic in lint_text(
-            source, options(tex_context({"macro_sources": [str(macros)]}))
-        )
-        if diagnostic.rule == "math/manual-semantic-macro"
-    ]
+    assert not [diagnostic for diagnostic in lint_text(source, options(tex_context({"macro_sources": [str(macros)]}))) if diagnostic.rule == "math/manual-semantic-macro"]
 
 
 def test_parameterized_macro_candidates_respect_required_structure(
@@ -315,10 +241,7 @@ def test_parameterized_macro_candidates_respect_required_structure(
 ) -> None:
     macros = tmp_path / "macros"
     macros.mkdir()
-    (macros / "angles.tex").write_text(
-        "\\newcommand{\\gens}[1]{\\left\\langle{#1}\\right\\rangle}\n"
-        "\\newcommand{\\ip}[2]{{\\left\\langle {#1},~{#2} \\right\\rangle}}\n"
-    )
+    (macros / "angles.tex").write_text("\\newcommand{\\gens}[1]{\\left\\langle{#1}\\right\\rangle}\n\\newcommand{\\ip}[2]{{\\left\\langle {#1},~{#2} \\right\\rangle}}\n")
     source = "Use $\\langle x\\rangle$.\n"
     diagnostic = next(
         diagnostic
@@ -345,9 +268,7 @@ def test_macro_candidate_requires_complete_tex_control_words(tmp_path: Path) -> 
         if diagnostic.rule == "math/user-macro-candidates"
     ]
 
-    assert [(diagnostic.column, diagnostic.data) for diagnostic in diagnostics] == [
-        (47, {"candidates": ("\\bd",)})
-    ]
+    assert [(diagnostic.column, diagnostic.data) for diagnostic in diagnostics] == [(47, {"candidates": ("\\bd",)})]
 
 
 def test_trailing_argument_macro_candidate_matches_manual_expansion(
@@ -355,24 +276,14 @@ def test_trailing_argument_macro_candidate_matches_manual_expansion(
 ) -> None:
     macros = tmp_path / "macros"
     macros.mkdir()
-    (macros / "compact.tex").write_text(
-        "\\newcommand{\\compactification}[1]{\\overline{#1}}\n"
-    )
+    (macros / "compact.tex").write_text("\\newcommand{\\compactification}[1]{\\overline{#1}}\n")
     source = "The compactification is $\\overline{\\mathcal{M}}$ here.\n"
 
-    diagnostics = [
-        diagnostic
-        for diagnostic in lint_text(
-            source, options(tex_context({"macro_sources": [str(macros)]}))
-        )
-        if diagnostic.rule == "math/user-macro-candidates"
-    ]
+    diagnostics = [diagnostic for diagnostic in lint_text(source, options(tex_context({"macro_sources": [str(macros)]}))) if diagnostic.rule == "math/user-macro-candidates"]
 
     assert len(diagnostics) == 1
     assert diagnostics[0].data == {"candidates": ("\\compactification{…}",)}
-    assert (
-        diagnostics[0].suggestions[0].replacement == "\\compactification{\\mathcal{M}}"
-    )
+    assert diagnostics[0].suggestions[0].replacement == "\\compactification{\\mathcal{M}}"
 
 
 def test_trailing_argument_macro_candidate_reads_unbraced_argument(
@@ -383,18 +294,9 @@ def test_trailing_argument_macro_candidate_reads_unbraced_argument(
     (macros / "compact.tex").write_text("\\newcommand{\\closed}[1]{\\overline{#1}}\n")
     source = "Compare $\\overline x$ with $\\overline{y}$.\n"
 
-    diagnostics = [
-        diagnostic
-        for diagnostic in lint_text(
-            source, options(tex_context({"macro_sources": [str(macros)]}))
-        )
-        if diagnostic.rule == "math/user-macro-candidates"
-    ]
+    diagnostics = [diagnostic for diagnostic in lint_text(source, options(tex_context({"macro_sources": [str(macros)]}))) if diagnostic.rule == "math/user-macro-candidates"]
 
-    assert [
-        (diagnostic.column, diagnostic.suggestions[0].replacement)
-        for diagnostic in diagnostics
-    ] == [
+    assert [(diagnostic.column, diagnostic.suggestions[0].replacement) for diagnostic in diagnostics] == [
         (10, "\\closed{x}"),
         (29, "\\closed{y}"),
     ]
@@ -408,13 +310,7 @@ def test_trailing_argument_macro_candidate_ignores_partial_control_words(
     (macros / "compact.tex").write_text("\\newcommand{\\closed}[1]{\\overline{#1}}\n")
     source = "The command $\\overlined$ is not a macro here.\n"
 
-    assert not [
-        diagnostic
-        for diagnostic in lint_text(
-            source, options(tex_context({"macro_sources": [str(macros)]}))
-        )
-        if diagnostic.rule == "math/user-macro-candidates"
-    ]
+    assert not [diagnostic for diagnostic in lint_text(source, options(tex_context({"macro_sources": [str(macros)]}))) if diagnostic.rule == "math/user-macro-candidates"]
 
 
 def test_trailing_argument_macro_candidate_requires_an_argument(tmp_path: Path) -> None:
@@ -423,13 +319,7 @@ def test_trailing_argument_macro_candidate_requires_an_argument(tmp_path: Path) 
     (macros / "compact.tex").write_text("\\newcommand{\\closed}[1]{\\overline{#1}}\n")
     source = "A bare $\\overline$ stands alone.\n"
 
-    assert not [
-        diagnostic
-        for diagnostic in lint_text(
-            source, options(tex_context({"macro_sources": [str(macros)]}))
-        )
-        if diagnostic.rule == "math/user-macro-candidates"
-    ]
+    assert not [diagnostic for diagnostic in lint_text(source, options(tex_context({"macro_sources": [str(macros)]}))) if diagnostic.rule == "math/user-macro-candidates"]
 
 
 def test_macro_candidate_span_reclaims_braces_normalization_dropped(
@@ -437,25 +327,13 @@ def test_macro_candidate_span_reclaims_braces_normalization_dropped(
 ) -> None:
     macros = tmp_path / "macros"
     macros.mkdir()
-    (macros / "defs.tex").write_text(
-        "\\newcommand{\\Agn}{\\mathrm{A}}\n\\newcommand{\\Agbar}{\\overline{\\Agn}}\n"
-    )
+    (macros / "defs.tex").write_text("\\newcommand{\\Agn}{\\mathrm{A}}\n\\newcommand{\\Agbar}{\\overline{\\Agn}}\n")
     source = "The fibre is $\\overline{\\Agn}$ here.\n"
 
-    diagnostic = next(
-        diagnostic
-        for diagnostic in lint_text(
-            source, options(tex_context({"macro_sources": [str(macros)]}))
-        )
-        if diagnostic.rule == "math/user-macro-candidates"
-    )
+    diagnostic = next(diagnostic for diagnostic in lint_text(source, options(tex_context({"macro_sources": [str(macros)]}))) if diagnostic.rule == "math/user-macro-candidates")
 
-    assert diagnostic.message == (
-        "`\\overline{\\Agn}` matches a macro; consider `\\Agbar` instead."
-    )
-    assert (
-        source[diagnostic.column - 1 : diagnostic.end_column - 1] == "\\overline{\\Agn}"
-    )
+    assert diagnostic.message == ("`\\overline{\\Agn}` matches a macro; consider `\\Agbar` instead.")
+    assert source[diagnostic.column - 1 : diagnostic.end_column - 1] == "\\overline{\\Agn}"
 
 
 def test_macro_candidates_of_one_notation_are_a_choice_of_meaning(
@@ -464,23 +342,12 @@ def test_macro_candidates_of_one_notation_are_a_choice_of_meaning(
     """Two macros with one body are two meanings that share notation."""
     macros = tmp_path / "macros"
     macros.mkdir()
-    (macros / "defs.tex").write_text(
-        "\\newcommand{\\discriminant}{\\Delta}\n\\newcommand{\\laplacian}{\\Delta}\n"
-    )
+    (macros / "defs.tex").write_text("\\newcommand{\\discriminant}{\\Delta}\n\\newcommand{\\laplacian}{\\Delta}\n")
     source = "The operator is $\\Delta$ here.\n"
 
-    diagnostic = next(
-        diagnostic
-        for diagnostic in lint_text(
-            source, options(tex_context({"macro_sources": [str(macros)]}))
-        )
-        if diagnostic.rule == "math/user-macro-candidates"
-    )
+    diagnostic = next(diagnostic for diagnostic in lint_text(source, options(tex_context({"macro_sources": [str(macros)]}))) if diagnostic.rule == "math/user-macro-candidates")
 
-    assert diagnostic.message == (
-        "`\\Delta` is the notation of 2 macros with different meanings; "
-        "use the macro of the meaning here: `\\discriminant` or `\\laplacian`."
-    )
+    assert diagnostic.message == ("`\\Delta` is the notation of 2 macros with different meanings; use the macro of the meaning here: `\\discriminant` or `\\laplacian`.")
     assert [suggestion.replacement for suggestion in diagnostic.suggestions] == [
         "\\discriminant",
         "\\laplacian",
@@ -498,9 +365,7 @@ def alias_context(tmp_path: Path, aliases: dict[str, object]) -> LintOptions:
     )
     shortcuts = tmp_path / "shortcuts.json"
     shortcuts.write_text(json.dumps(aliases))
-    return options(
-        tex_context({"macro_sources": [str(macros)], "macro_aliases": [str(shortcuts)]})
-    )
+    return options(tex_context({"macro_sources": [str(macros)], "macro_aliases": [str(shortcuts)]}))
 
 
 def test_retired_alias_of_one_macro_is_fixed_to_its_canonical_name(
@@ -508,17 +373,9 @@ def test_retired_alias_of_one_macro_is_fixed_to_its_canonical_name(
 ) -> None:
     source = "The field has $\\chr k = p$.\n"
 
-    diagnostic = next(
-        diagnostic
-        for diagnostic in lint_text(
-            source, alias_context(tmp_path, {"chr": "characteristic"})
-        )
-        if diagnostic.rule == "tex/unknown-command"
-    )
+    diagnostic = next(diagnostic for diagnostic in lint_text(source, alias_context(tmp_path, {"chr": "characteristic"})) if diagnostic.rule == "tex/unknown-command")
 
-    assert diagnostic.message == (
-        "`\\chr` is a retired alias of `\\characteristic`; use `\\characteristic`."
-    )
+    assert diagnostic.message == ("`\\chr` is a retired alias of `\\characteristic`; use `\\characteristic`.")
     assert diagnostic.data == {
         "command": "\\chr",
         "kind": "retired-alias",
@@ -526,12 +383,7 @@ def test_retired_alias_of_one_macro_is_fixed_to_its_canonical_name(
     }
     assert diagnostic.fix is not None
     assert diagnostic.fix.replacement == "\\characteristic"
-    assert (
-        fix_text(
-            source, alias_context(tmp_path / "fix", {"chr": "characteristic"})
-        ).text
-        == "The field has $\\characteristic k = p$.\n"
-    )
+    assert fix_text(source, alias_context(tmp_path / "fix", {"chr": "characteristic"})).text == "The field has $\\characteristic k = p$.\n"
 
 
 def test_retired_alias_of_several_meanings_offers_each_canonical_name(
@@ -548,10 +400,7 @@ def test_retired_alias_of_several_meanings_offers_each_canonical_name(
         if diagnostic.rule == "tex/unknown-command"
     )
 
-    assert diagnostic.message == (
-        "`\\di` is a retired alias of 2 macros with different meanings; "
-        "use the macro of the meaning here: `\\divisorof` or `\\divisibility`."
-    )
+    assert diagnostic.message == ("`\\di` is a retired alias of 2 macros with different meanings; use the macro of the meaning here: `\\divisorof` or `\\divisibility`.")
     assert [suggestion.replacement for suggestion in diagnostic.suggestions] == [
         "\\divisorof",
         "\\divisibility",
@@ -567,19 +416,11 @@ def test_leading_argument_macro_candidate_matches_manual_expansion(
     (macros / "mark.tex").write_text("\\newcommand{\\red}[1]{#1_{\\mathrm{red}}}\n")
     source = "The marked set is $x_{\\mathrm{red}}$ here.\n"
 
-    diagnostic = next(
-        diagnostic
-        for diagnostic in lint_text(
-            source, options(tex_context({"macro_sources": [str(macros)]}))
-        )
-        if diagnostic.rule == "math/user-macro-candidates"
-    )
+    diagnostic = next(diagnostic for diagnostic in lint_text(source, options(tex_context({"macro_sources": [str(macros)]}))) if diagnostic.rule == "math/user-macro-candidates")
 
     assert diagnostic.data == {"candidates": ("\\red{…}",)}
     assert diagnostic.suggestions[0].replacement == "\\red{x}"
-    assert (
-        source[diagnostic.column - 1 : diagnostic.end_column - 1] == "x_{\\mathrm{red}}"
-    )
+    assert source[diagnostic.column - 1 : diagnostic.end_column - 1] == "x_{\\mathrm{red}}"
 
 
 def test_leading_argument_macro_candidate_reads_control_word_argument(
@@ -590,13 +431,7 @@ def test_leading_argument_macro_candidate_reads_control_word_argument(
     (macros / "mark.tex").write_text("\\newcommand{\\red}[1]{#1_{\\mathrm{red}}}\n")
     source = "The marked set is $\\alpha_{\\mathrm{red}}$ here.\n"
 
-    diagnostic = next(
-        diagnostic
-        for diagnostic in lint_text(
-            source, options(tex_context({"macro_sources": [str(macros)]}))
-        )
-        if diagnostic.rule == "math/user-macro-candidates"
-    )
+    diagnostic = next(diagnostic for diagnostic in lint_text(source, options(tex_context({"macro_sources": [str(macros)]}))) if diagnostic.rule == "math/user-macro-candidates")
 
     assert diagnostic.suggestions[0].replacement == "\\red{\\alpha}"
 
@@ -609,13 +444,7 @@ def test_leading_argument_macro_candidate_requires_an_argument(
     (macros / "mark.tex").write_text("\\newcommand{\\red}[1]{#1_{\\mathrm{red}}}\n")
     source = "A subscript with no base is $_{\\mathrm{red}}$.\n"
 
-    assert not [
-        diagnostic
-        for diagnostic in lint_text(
-            source, options(tex_context({"macro_sources": [str(macros)]}))
-        )
-        if diagnostic.rule == "math/user-macro-candidates"
-    ]
+    assert not [diagnostic for diagnostic in lint_text(source, options(tex_context({"macro_sources": [str(macros)]}))) if diagnostic.rule == "math/user-macro-candidates"]
 
 
 def test_table_reference_id_belongs_on_fenced_div() -> None:
@@ -623,72 +452,38 @@ def test_table_reference_id_belongs_on_fenced_div() -> None:
     short_form = table + "\n: Measurements {#tbl:measurements}\n"
     fenced_form = "::: {#tbl:measurements}\n\n" + table + "\n: Measurements\n\n:::\n"
 
-    flagged = [
-        diagnostic
-        for diagnostic in lint_text(short_form)
-        if diagnostic.rule == "table/caption-id-on-caption"
-    ]
-    accepted = [
-        diagnostic
-        for diagnostic in lint_text(fenced_form)
-        if diagnostic.rule == "table/caption-id-on-caption"
-    ]
+    flagged = [diagnostic for diagnostic in lint_text(short_form) if diagnostic.rule == "table/caption-id-on-caption"]
+    accepted = [diagnostic for diagnostic in lint_text(fenced_form) if diagnostic.rule == "table/caption-id-on-caption"]
 
-    assert [(diagnostic.line, diagnostic.data) for diagnostic in flagged] == [
-        (5, {"identifier": "tbl:measurements"})
-    ]
+    assert [(diagnostic.line, diagnostic.data) for diagnostic in flagged] == [(5, {"identifier": "tbl:measurements"})]
     assert accepted == []
 
     quarto_short = table + "\n: Measurements {#tbl-measurements}\n"
     quarto_fenced = "::: {#tbl-measurements}\n\n" + table + "\nMeasurements\n\n:::\n"
-    assert [
-        (diagnostic.line, diagnostic.data)
-        for diagnostic in lint_text(quarto_short)
-        if diagnostic.rule == "table/caption-id-on-caption"
-    ] == [(5, {"identifier": "tbl-measurements"})]
-    assert not any(
-        diagnostic.rule == "table/caption-id-on-caption"
-        for diagnostic in lint_text(quarto_fenced)
-    )
+    assert [(diagnostic.line, diagnostic.data) for diagnostic in lint_text(quarto_short) if diagnostic.rule == "table/caption-id-on-caption"] == [
+        (5, {"identifier": "tbl-measurements"})
+    ]
+    assert not any(diagnostic.rule == "table/caption-id-on-caption" for diagnostic in lint_text(quarto_fenced))
 
 
 def test_texstudio_core_vocabulary_needs_no_external_macro_source() -> None:
     diagnostics = lint_text(
-        (
-            "Use $\\frac{\\alpha}{R}$, "
-            "$f\\colon X\\to Y$, $x\\mapsto f(x)$, "
-            "$a\\le b$, $c\\ge d$, $P\\iff Q$, and $x\\gets y$.\n"
-        ),
+        ("Use $\\frac{\\alpha}{R}$, $f\\colon X\\to Y$, $x\\mapsto f(x)$, $a\\le b$, $c\\ge d$, $P\\iff Q$, and $x\\gets y$.\n"),
         options({}),
     )
-    assert not any(
-        diagnostic.rule == "tex/unknown-command" for diagnostic in diagnostics
-    )
+    assert not any(diagnostic.rule == "tex/unknown-command" for diagnostic in diagnostics)
 
 
 @pytest.mark.parametrize(
     "source",
     (
-        (
-            "---\n"
-            "header-includes:\n"
-            "  - \\usepackage{mathtools}\n"
-            "---\n"
-            "Use $x\\xmapsto{f}y$, $P\\implies Q$, and "
-            "$\\operatorname{Spec}(R)$.\n"
-        ),
-        (
-            "\\usepackage{mathtools}\n\n"
-            "Use $x\\xmapsto{f}y$, $P\\implies Q$, and "
-            "$\\operatorname{Spec}(R)$.\n"
-        ),
+        ("---\nheader-includes:\n  - \\usepackage{mathtools}\n---\nUse $x\\xmapsto{f}y$, $P\\implies Q$, and $\\operatorname{Spec}(R)$.\n"),
+        ("\\usepackage{mathtools}\n\nUse $x\\xmapsto{f}y$, $P\\implies Q$, and $\\operatorname{Spec}(R)$.\n"),
     ),
 )
 def test_texstudio_packages_follow_pandoc_raw_tex_imports(source: str) -> None:
     diagnostics = lint_text(source, options({}))
-    assert not any(
-        diagnostic.rule == "tex/unknown-command" for diagnostic in diagnostics
-    )
+    assert not any(diagnostic.rule == "tex/unknown-command" for diagnostic in diagnostics)
 
 
 @pytest.mark.parametrize(
@@ -706,37 +501,19 @@ def test_texstudio_packages_follow_pandoc_raw_tex_imports(source: str) -> None:
         ),
     ),
 )
-def test_header_includes_tex_that_pandoc_reads_as_text_is_fixed(
-    header: str, line: int, fixed: str
-) -> None:
+def test_header_includes_tex_that_pandoc_reads_as_text_is_fixed(header: str, line: int, fixed: str) -> None:
     source = f"---\n{header}---\n\nText.\n"
-    diagnostics = [
-        diagnostic
-        for diagnostic in lint_text(source, options({}))
-        if diagnostic.rule == "tex/header-includes-text"
-    ]
-    assert [(diagnostic.severity, diagnostic.line) for diagnostic in diagnostics] == [
-        ("error", line)
-    ]
+    diagnostics = [diagnostic for diagnostic in lint_text(source, options({})) if diagnostic.rule == "tex/header-includes-text"]
+    assert [(diagnostic.severity, diagnostic.line) for diagnostic in diagnostics] == [("error", line)]
     result = fix_text(source, options({}))
     assert result.text == f"---\n{fixed}---\n\nText.\n"
-    assert not any(
-        diagnostic.rule == "tex/header-includes-text" for diagnostic in result.remaining
-    )
+    assert not any(diagnostic.rule == "tex/header-includes-text" for diagnostic in result.remaining)
 
 
-def test_header_includes_text_in_a_yaml_escaped_string_is_reported_without_a_fix() -> (
-    None
-):
+def test_header_includes_text_in_a_yaml_escaped_string_is_reported_without_a_fix() -> None:
     source = '---\nheader-includes: "\\\\\\\\usepackage{x}"\n---\n\nText.\n'
-    diagnostics = [
-        diagnostic
-        for diagnostic in lint_text(source, options({}))
-        if diagnostic.rule == "tex/header-includes-text"
-    ]
-    assert [(diagnostic.line, diagnostic.fix) for diagnostic in diagnostics] == [
-        (2, None)
-    ]
+    diagnostics = [diagnostic for diagnostic in lint_text(source, options({})) if diagnostic.rule == "tex/header-includes-text"]
+    assert [(diagnostic.line, diagnostic.fix) for diagnostic in diagnostics] == [(2, None)]
 
 
 def test_header_includes_raw_tex_is_not_reported() -> None:
@@ -744,9 +521,7 @@ def test_header_includes_raw_tex_is_not_reported() -> None:
         "---\nheader-includes:\n  - \\usepackage{mathtools}\n---\n\nText.\n",
         options({}),
     )
-    assert not any(
-        diagnostic.rule == "tex/header-includes-text" for diagnostic in diagnostics
-    )
+    assert not any(diagnostic.rule == "tex/header-includes-text" for diagnostic in diagnostics)
 
 
 def test_texstudio_package_command_reports_inactive_provider() -> None:
@@ -768,11 +543,7 @@ def test_texstudio_package_command_reports_inactive_provider() -> None:
 
 def test_texstudio_package_import_inside_code_is_literal() -> None:
     source = "```tex\n\\usepackage{mathtools}\n```\n\nUse $x\\xmapsto{f}y$.\n"
-    diagnostics = [
-        diagnostic
-        for diagnostic in lint_text(source, options({}))
-        if diagnostic.rule == "tex/unknown-command"
-    ]
+    diagnostics = [diagnostic for diagnostic in lint_text(source, options({})) if diagnostic.rule == "tex/unknown-command"]
     assert len(diagnostics) == 1
     assert diagnostics[0].data["kind"] == "inactive-package"
 
@@ -782,14 +553,10 @@ def test_texstudio_packages_can_be_supplied_as_context() -> None:
         "Use $x\\xmapsto{f}y$.\n",
         options(tex_context({"packages": ["mathtools"]})),
     )
-    assert not any(
-        diagnostic.rule == "tex/unknown-command" for diagnostic in diagnostics
-    )
+    assert not any(diagnostic.rule == "tex/unknown-command" for diagnostic in diagnostics)
 
 
-def test_tex_vocabulary_names_the_packages_that_the_lint_accepts(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_tex_vocabulary_names_the_packages_that_the_lint_accepts(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """The closure follows the includes of the index.
 
     A package in a TeX comment is not loaded.
@@ -799,9 +566,7 @@ def test_tex_vocabulary_names_the_packages_that_the_lint_accepts(
     """
     macros = tmp_path / "macros"
     macros.mkdir()
-    (macros / "preamble.tex").write_text(
-        "\\documentclass{amsart}\n\\usepackage{mathtools}\n% \\usepackage{siunitx}\n"
-    )
+    (macros / "preamble.tex").write_text("\\documentclass{amsart}\n\\usepackage{mathtools}\n% \\usepackage{siunitx}\n")
     context = tex_context({"packages": ["amssymb"], "macro_sources": [str(macros)]})
     context_file = tmp_path / "context.json"
     context_file.write_text(json.dumps(context))
@@ -818,13 +583,7 @@ def test_tex_vocabulary_names_the_packages_that_the_lint_accepts(
     assert "siunitx" not in packages
 
     assert "\\xmapsto" in index["packages"]["mathtools"]["commands"]
-    diagnostics = [
-        diagnostic
-        for diagnostic in lint_text(
-            "Use $x\\xmapsto{f}y$ and $\\SI{3}{m}$.\n", options(context)
-        )
-        if diagnostic.rule == "tex/unknown-command"
-    ]
+    diagnostics = [diagnostic for diagnostic in lint_text("Use $x\\xmapsto{f}y$ and $\\SI{3}{m}$.\n", options(context)) if diagnostic.rule == "tex/unknown-command"]
     assert [diagnostic.data["command"] for diagnostic in diagnostics] == ["\\SI"]
     providers = cast(tuple[str, ...], diagnostics[0].data["providers"])
     assert "siunitx" in providers
@@ -833,11 +592,7 @@ def test_tex_vocabulary_names_the_packages_that_the_lint_accepts(
 
 def test_authorial_residue_ignores_code() -> None:
     source = "TODO outside\n\n~~~text\nTODO ??? [citation needed]\n~~~\n"
-    diagnostics = [
-        item
-        for item in lint_text(source, options({}))
-        if item.rule == "document/authorial-residue"
-    ]
+    diagnostics = [item for item in lint_text(source, options({})) if item.rule == "document/authorial-residue"]
     assert len(diagnostics) == 1
     assert diagnostics[0].line == 1
 
@@ -886,14 +641,7 @@ def test_reference_rules_consume_context_data() -> None:
 
 
 def test_reference_div_semantics_are_derived_from_pandoc_ast() -> None:
-    source = (
-        "::: {.proof .lemma #lem:proof-conflict}\n"
-        "Proof and lemma conflict.\n"
-        ":::\n\n"
-        "::: {.note #thm:untyped}\n"
-        "Untyped theorem id.\n"
-        ":::\n"
-    )
+    source = "::: {.proof .lemma #lem:proof-conflict}\nProof and lemma conflict.\n:::\n\n::: {.note #thm:untyped}\nUntyped theorem id.\n:::\n"
     context: dict[str, object] = {
         "references": {
             "reference_families": ["thm", "lem"],
@@ -943,11 +691,7 @@ def test_duplicate_workspace_definition_lists_all_sites() -> None:
             },
         }
     }
-    diagnostic = next(
-        item
-        for item in lint_text(source, options(context))
-        if item.rule == "reference/duplicate-workspace-definition"
-    )
+    diagnostic = next(item for item in lint_text(source, options(context)) if item.rule == "reference/duplicate-workspace-definition")
     assert set(cast(list[str], diagnostic.data["definition_paths"])) == {
         "/a.md",
         "/b.md",
@@ -984,21 +728,13 @@ def test_missing_reference_reports_real_cross_family_match() -> None:
             },
         }
     }
-    diagnostic = next(
-        item
-        for item in lint_text(source, options(context))
-        if item.rule == "reference/missing-workspace-definition"
-    )
+    diagnostic = next(item for item in lint_text(source, options(context)) if item.rule == "reference/missing-workspace-definition")
     assert diagnostic.data["key"] == "eq:main"
     assert diagnostic.data["same_family_candidates"] == ()
     assert diagnostic.data["cross_family_candidates"] == ("fig:main",)
 
 
-KNOWN_BIB = (
-    "@article{FS86, author={Friedman, Robert and Scattone, Francesco}, "
-    "title={Type {III} degenerations of {K3} surfaces}, journal={Invent. Math.}, "
-    "year={1986}}\n"
-)
+KNOWN_BIB = "@article{FS86, author={Friedman, Robert and Scattone, Francesco}, title={Type {III} degenerations of {K3} surfaces}, journal={Invent. Math.}, year={1986}}\n"
 
 
 def test_missing_citations_are_checked_against_the_host_bibliography_files(
@@ -1018,11 +754,7 @@ def test_missing_citations_are_checked_against_the_host_bibliography_files(
     diagnostics = lint_text(source, options(context))
     rules = {item.rule for item in diagnostics}
     assert "citation/mixed-reference-types" in rules
-    missing = [
-        item.data
-        for item in diagnostics
-        if item.rule == "citation/missing-bibliography-entry"
-    ]
+    missing = [item.data for item in diagnostics if item.rule == "citation/missing-bibliography-entry"]
     assert missing == [{"key": "Missing"}]
 
 
@@ -1032,14 +764,8 @@ def test_document_bibliography_metadata_is_read_relative_to_the_document(
     (tmp_path / "bib").mkdir()
     (tmp_path / "bib" / "references.bib").write_text(KNOWN_BIB)
     document = tmp_path / "chapter.md"
-    source = (
-        "---\nbibliography: bib/references.bib\n---\n\nFollowing @FS86 and @FS87.\n"
-    )
-    missing = [
-        item.data
-        for item in lint_text(source, options({}), source_path=document)
-        if item.rule == "citation/missing-bibliography-entry"
-    ]
+    source = "---\nbibliography: bib/references.bib\n---\n\nFollowing @FS86 and @FS87.\n"
+    missing = [item.data for item in lint_text(source, options({}), source_path=document) if item.rule == "citation/missing-bibliography-entry"]
     assert missing == [{"key": "FS87"}]
 
 
@@ -1050,29 +776,17 @@ def test_editing_the_bibliography_file_changes_the_known_keys(tmp_path: Path) ->
     source = "Following @Nikulin80.\n"
 
     def missing() -> list[str]:
-        return [
-            item.rule
-            for item in lint_text(source, options(context))
-            if item.rule == "citation/missing-bibliography-entry"
-        ]
+        return [item.rule for item in lint_text(source, options(context)) if item.rule == "citation/missing-bibliography-entry"]
 
     assert missing() == ["citation/missing-bibliography-entry"]
-    bibliography.write_text(
-        KNOWN_BIB
-        + "@article{Nikulin80, author={Nikulin, V. V.}, title={Integral forms}, "
-        + "journal={Izv.}, year={1980}}\n"
-    )
+    bibliography.write_text(KNOWN_BIB + "@article{Nikulin80, author={Nikulin, V. V.}, title={Integral forms}, " + "journal={Izv.}, year={1980}}\n")
     assert missing() == []
 
 
 def test_tikz_compile_diagnostic_is_extension_context() -> None:
     diagnostics = lint_text(
         "Text.\n",
-        options(
-            compiler_context(
-                [{"from": 0, "to": 4, "message": "TikZ compilation failed: bad macro"}]
-            )
-        ),
+        options(compiler_context([{"from": 0, "to": 4, "message": "TikZ compilation failed: bad macro"}])),
     )
     finding = next(item for item in diagnostics if item.rule == "tikz/compile-error")
     assert finding.severity.value == "error"
@@ -1089,9 +803,7 @@ def test_cli_config_loads_relative_macro_sources(
     document = tmp_path / "paper.md"
     document.write_text("Use $\\ProjectMacro + \\mathbb{P} + \\DefinitelyMissing$.\n")
     config = tmp_path / "flowmark.toml"
-    config.write_text(
-        '[lint.context.tex]\nmacro_sources = ["macros"]\npackages = ["amssymb"]\n'
-    )
+    config.write_text('[lint.context.tex]\nmacro_sources = ["macros"]\npackages = ["amssymb"]\n')
 
     assert main(["--format", "json", "--exit-zero", str(document)]) == 0
     payload = json.loads(capsys.readouterr().out)
@@ -1099,11 +811,7 @@ def test_cli_config_loads_relative_macro_sources(
     unknown = [item for item in diagnostics if item["rule"] == "tex/unknown-command"]
     assert len(unknown) == 1
     assert unknown[0]["data"] == {"command": "\\DefinitelyMissing", "kind": "unknown"}
-    assert any(
-        item["rule"] == "math/user-macro-candidates"
-        and item["data"] == {"candidates": ["\\ProjectMacro"]}
-        for item in diagnostics
-    )
+    assert any(item["rule"] == "math/user-macro-candidates" and item["data"] == {"candidates": ["\\ProjectMacro"]} for item in diagnostics)
 
 
 def wikilink_context(resolutions: dict[str, object]) -> dict[str, object]:
@@ -1111,10 +819,7 @@ def wikilink_context(resolutions: dict[str, object]) -> dict[str, object]:
 
 
 def test_wikilinks_report_by_the_host_resolution() -> None:
-    source = (
-        "See [[../a/cusp-chain.md#Main result|the chain]], [[notes]], "
-        "[[moduli]] and [[halphen]].\n"
-    )
+    source = "See [[../a/cusp-chain.md#Main result|the chain]], [[notes]], [[moduli]] and [[halphen]].\n"
     diagnostics = lint_text(
         source,
         options(
@@ -1145,11 +850,7 @@ def test_wikilinks_report_by_the_host_resolution() -> None:
         ),
         source_path=Path("/w/c/doc.md"),
     )
-    by_rule = {
-        diagnostic.rule: diagnostic
-        for diagnostic in diagnostics
-        if diagnostic.rule.startswith("link/")
-    }
+    by_rule = {diagnostic.rule: diagnostic for diagnostic in diagnostics if diagnostic.rule.startswith("link/")}
     assert set(by_rule) == {
         "link/relative-wikilink",
         "link/missing-wikilink-target",

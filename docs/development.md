@@ -7,6 +7,22 @@ First, be sure you [have uv installed](https://docs.astral.sh/uv/getting-started
 
 Then [fork the jlevy/flowmark repo](https://github.com/jlevy/flowmark/fork) (having your own fork will make it easier to contribute) and [clone it](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository).
 
+## CI lint authority
+
+The development lint script delegates Ruff check and normalization to the same
+canonical `ai-review-ci` Python recipes as the PR QC workflow. The CI build
+checks out that infrastructure's `main` ref at the standard `~/ai-review-ci`
+location and passes the actual event base SHA, so the global recipes select the
+changed Python files and apply their authoritative rules. Without `--diff-base`,
+local lint uses the authoritative whole-project selection. Codespell and
+BasedPyright remain whole-project checks. `--check` does not rewrite source.
+
+The CI build keeps the Linux/Python 3.14 matrix, full Git history for package
+versioning, frozen dependency sync, 14-day package-resolution cool-off,
+checksum-pinned Pandoc setup, and golden coverage and CLI tests. Dependency
+advisory reporting remains nonblocking under the existing supply-chain backlog;
+its isolated scanner remains pinned and does not alter the project's lockfile.
+
 ## Basic Developer Workflows
 
 The `Makefile` simply offers shortcuts to `uv` commands for developer convenience.
