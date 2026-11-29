@@ -499,9 +499,7 @@ def alias_context(tmp_path: Path, aliases: dict[str, object]) -> LintOptions:
     shortcuts = tmp_path / "shortcuts.json"
     shortcuts.write_text(json.dumps(aliases))
     return options(
-        tex_context(
-            {"macro_sources": [str(macros)], "macro_aliases": [str(shortcuts)]}
-        )
+        tex_context({"macro_sources": [str(macros)], "macro_aliases": [str(shortcuts)]})
     )
 
 
@@ -792,6 +790,13 @@ def test_texstudio_packages_can_be_supplied_as_context() -> None:
 def test_tex_vocabulary_names_the_packages_that_the_lint_accepts(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """The closure follows the includes of the index.
+
+    A package in a TeX comment is not loaded.
+
+    The lint with the same context accepts a command of an active package
+    and names each provider of a command that no active package has.
+    """
     macros = tmp_path / "macros"
     macros.mkdir()
     (macros / "preamble.tex").write_text(
@@ -809,17 +814,15 @@ def test_tex_vocabulary_names_the_packages_that_the_lint_accepts(
 
     assert set(index["core"]) <= packages
     assert {"amssymb", "mathtools", "class-amsart"} <= packages
-    # The closure follows the includes of the index.
     assert {"mhsetup", "amsfonts"} <= packages
-    # A package in a TeX comment is not loaded.
     assert "siunitx" not in packages
 
-    # The lint with the same context accepts a command of an active package
-    # and names each provider of a command that no active package has.
     assert "\\xmapsto" in index["packages"]["mathtools"]["commands"]
     diagnostics = [
         diagnostic
-        for diagnostic in lint_text("Use $x\\xmapsto{f}y$ and $\\SI{3}{m}$.\n", options(context))
+        for diagnostic in lint_text(
+            "Use $x\\xmapsto{f}y$ and $\\SI{3}{m}$.\n", options(context)
+        )
         if diagnostic.rule == "tex/unknown-command"
     ]
     assert [diagnostic.data["command"] for diagnostic in diagnostics] == ["\\SI"]

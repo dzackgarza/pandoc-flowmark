@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shlex
@@ -52,16 +53,17 @@ def _recording_reader(tmp_path: Path) -> tuple[Path, Path]:
     """Record the real reader PID, replacing the launcher with Pandoc via exec."""
     marker = tmp_path / "reader.pid"
     launcher = tmp_path / "pandoc-recording"
+    pending = marker.with_suffix(".tmp")
     launcher.write_text(
         "#!/bin/sh\n"
-        f"printf '%s\\n' \"$$\" > {shlex.quote(str(marker))}\n"
+        f"printf '%s\\n' \"$$\" > {shlex.quote(str(pending))}\n"
+        f"mv {shlex.quote(str(pending))} {shlex.quote(str(marker))}\n"
         f'exec {shlex.quote(pandoc_executable())} "$@"\n'
     )
     launcher.chmod(0o755)
     return launcher, marker
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX process identity probe")
 def test_timeout_reaps_source_position_reader(tmp_path: Path) -> None:
     launcher, marker = _recording_reader(tmp_path)
     with pytest.raises(PandocResourceError, match="limit"):
@@ -71,9 +73,6 @@ def test_timeout_reaps_source_position_reader(tmp_path: Path) -> None:
         os.kill(pid, 0)
 
 
-@pytest.mark.skipif(
-    os.name != "posix", reason="POSIX editor process-group cancellation"
-)
 def test_editor_cancellation_reaches_native_reader(tmp_path: Path) -> None:
     launcher, marker = _recording_reader(tmp_path)
     source = tmp_path / "input.md"
@@ -94,6 +93,12 @@ def test_editor_cancellation_reaches_native_reader(tmp_path: Path) -> None:
                 while not marker.exists() and time.monotonic() < deadline:
                     time.sleep(0.02)
                 pid = int(marker.read_text())
+                executable = Path(pandoc_executable()).resolve()
+                while time.monotonic() < deadline:
+                    if Path(f"/proc/{pid}/exe").resolve() == executable:
+                        break
+                    time.sleep(0.02)
+                assert Path(f"/proc/{pid}/exe").resolve() == executable
                 assert os.getpgid(pid) == process.pid
                 os.killpg(process.pid, signal.SIGTERM)
                 assert process.wait(timeout=5) == -signal.SIGTERM
@@ -104,8 +109,8 @@ def test_editor_cancellation_reaches_native_reader(tmp_path: Path) -> None:
                 if pid is not None and process.returncode != -signal.SIGTERM:
                     try:
                         os.kill(pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                    except ProcessLookupError as error:
+                        assert error.errno == errno.ESRCH
     deadline = time.monotonic() + 5
     while True:
         status = subprocess.run(
