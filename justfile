@@ -48,10 +48,10 @@ build:
 install-pandoc-flowmark bindir=(home_directory() / ".local/bin"):
     #!/usr/bin/env bash
     set -euo pipefail
-    tag=flowmark-3.10.2-7
+    tag=flowmark-3.10.2-8
     dir="$(mktemp -d)"
     curl -sSfL -o "$dir/pandoc-flowmark.tar.gz" "https://github.com/dzackgarza/pandoc/releases/download/$tag/$tag-linux-amd64.tar.gz"
-    echo "6ff42ab2f99bc59b31c1ae149a9df2aa50a0e41b01252f3f86c4c50fabda75ce  $dir/pandoc-flowmark.tar.gz" | sha256sum -c -
+    echo "32994040e7f7f9d419afa213781ae4e8373ef778ec438f1c0dfb9b745073899a  $dir/pandoc-flowmark.tar.gz" | sha256sum -c -
     tar xzf "$dir/pandoc-flowmark.tar.gz" -C "$dir"
     mkdir -p "{{bindir}}"
     install -m755 "$dir/$tag-linux-amd64/pandoc-flowmark" "{{bindir}}/pandoc-flowmark"
