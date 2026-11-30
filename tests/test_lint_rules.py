@@ -565,9 +565,6 @@ def test_padded_link_text_is_valid_pandoc_link_not_malformed_syntax() -> None:
     ],
 )
 def test_unparsed_math_openers_are_not_reclassified_as_math_errors(source: str) -> None:
-    # Pandoc leaves these as ordinary text because no Math node is formed. The
-    # linter may diagnose TeX *inside recognized Math*, but it must not invent a
-    # second delimiter grammar to infer attempted math from prose.
     assert not any(rule.startswith("math/unclosed-") for rule in rule_ids(source))
 
 
@@ -754,7 +751,7 @@ def test_tex_notation_outside_math_mode_is_reported() -> None:
         "^n",
         "^n",
         "\\mu",
-    ]  # `\[a_i\]` is math: the dialect enables `tex_math_single_backslash`.
+    ]
 
 
 def test_unicode_math_symbols_outside_math_mode_are_reported() -> None:
@@ -843,6 +840,12 @@ def test_unicode_math_symbols_in_math_and_untyped_fences() -> None:
         ("A \\<!-- γ --> and \\`δ\\`.\n", [(1, 9), (1, 21)]),
         ('<span title="γ">δ</span>\n', [(1, 14), (1, 17)]),
         ("A\t`γ`\tδ\n", [(1, 7)]),
+        ("γ x^`γ`^ γ\n", [(1, 1), (1, 10)]),
+        ("γ x~`γ`~ γ\n", [(1, 1), (1, 10)]),
+        ("x^γ`β`α^\n", [(1, 3), (1, 7)]),
+        ("x~γ``β`δ``α~\n", [(1, 3), (1, 11)]),
+        ("x^γ\\`β\\`α^\n", [(1, 3), (1, 9)]),
+        ("x^γ`β&amp;δ`α^\n", [(1, 3), (1, 13)]),
     ],
 )
 def test_unicode_math_symbols_exclude_parsed_comments_and_code_spans(

@@ -104,8 +104,8 @@ extensions:
 
 - `sourcepos` wraps each block in a `Div` and each inline in a `Span` whose `data-pos`
   attribute is the node's source range (`line:column-line:column`, columns counted with
-  tabs expanded to Pandoc's tab stop of 4). Nodes Pandoc re-parses from a string, such
-  as table cells and superscripts, carry no range.
+  tabs expanded to Pandoc's tab stop of 4). Superscript and subscript children retain authored ranges in the pinned reader.
+  Other nodes re-parsed from a string, such as table cells, may lack individual ranges.
 - `flowmark_tags` reads an unindented line holding one Jinja or Markdoc tag, comment,
   or variable, or one HTML comment, as its own block, so a list or table ends before it.
 
