@@ -1,8 +1,32 @@
-"""Pandoc Markdown nodes with positions in their authored source."""
+"""Pandoc Markdown nodes with positions in their authored source.
+
+`_WRAP_ATOMS`: Inline nodes the wrapper never breaks. Emphasis, strong, strikeout, and quoted
+text wrap between their words like plain prose.
+
+`_NESTING_ATOMS`: Atoms whose descendants are hidden with them. Every located inline sits in a
+`data-pos` Span wrapper, so a Span ancestor says nothing.
+
+`_LIST_LINE_PREFIX`: Indentation, quote markers, and one list marker with the whitespace after it.
+
+`_MARKER_SPACING`: The text before a list item's content: indentation, a marker, and one to four
+spaces. Five or more spaces after a marker start indented code instead.
+
+`_LINK_DEFINITION`: A link reference definition line; a footnote definition may follow it directly.
+
+`_NOTE_DEFINITION`: A footnote definition's label and the whitespace after it.
+
+`_TASK_BOX`: A task-list box at the start of a list item's text, with the space after it.
+
+`_ESCAPED_SPACE`: A backslash before a space, not itself escaped.
+
+`_TEXT_BREAK`: A line break in atom text other than code, with the indentation and quote
+markers after it: all of it reads as one space.
+"""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from itertools import accumulate
 from typing import cast
@@ -64,29 +88,16 @@ _SIMPLE_REFERENCE = re.compile(r"\[([^\[\]\\]+)\](?:\[([^\[\]\\]*)\])?")
 _HTML_OPEN_LINE = re.compile(r"^<[A-Za-z][^<>]*>$")
 _HTML_CLOSE_LINE = re.compile(r"^</[A-Za-z][A-Za-z0-9-]*>$")
 _PIPE_DELIMITER_ROW = re.compile(r"\|?(\s*:?-+:?\s*\|)+\s*:?-*:?\s*")
-# Inline nodes the wrapper never breaks. Emphasis, strong, strikeout, and quoted
-# text wrap between their words like plain prose.
 _WRAP_ATOMS = frozenset({"Code", "Math", "RawInline", "Link", "Image", "Cite", "Note", "Span", "LineBreak"})
-# Atoms whose descendants are hidden with them. Every located inline sits in a
-# `data-pos` Span wrapper, so a Span ancestor says nothing.
 _NESTING_ATOMS = _WRAP_ATOMS - {"Span"}
 _JOINED_ATOMS = frozenset({"Code", "Link", "Image", "Cite", "Note", "Span"})
-# Indentation, quote markers, and one list marker with the whitespace after it.
 _LIST_LINE_PREFIX = re.compile(r"[ \t]*(?:>[ \t]*)*(?:(?:[-+*]|\(?(?:\d+|[A-Za-z]+|#)[.)])[ \t]+)?")
-# The text before a list item's content: indentation, a marker, and one to four
-# spaces. Five or more spaces after a marker start indented code instead.
 _MARKER_SPACING = re.compile(r"( *)([-+*]|\(?(?:\d+|[A-Za-z]+|#)[.)])( {1,4})")
-# A link reference definition line; a footnote definition may follow it directly.
 _LINK_DEFINITION = re.compile(r" {0,3}\[(?!\^)[^\]]+\]:[ \t]")
-# A footnote definition's label and the whitespace after it.
 _NOTE_DEFINITION = re.compile(r"(\[\^[^\]\s]+\]:)[ \t]*")
-# A task-list box at the start of a list item's text, with the space after it.
 _TASK_BOX = re.compile(r"^\[[ xX]\] ")
-# A backslash before a space, not itself escaped.
 _ESCAPED_SPACE = re.compile(r"(?<!\\)((?:\\\\)*)\\ ")
 _TRAILING_SPACE = re.compile(r"[ \t]+(?=\n)")
-# A line break in atom text other than code, with the indentation and quote
-# markers after it: all of it reads as one space.
 _TEXT_BREAK = re.compile(r"\n[ \t>]*")
 _ALERT_MARKER = re.compile(r"\[!([A-Za-z][\w-]*)\][+-]?(?:[ \t][^\n]*)?\n")
 
@@ -120,71 +131,58 @@ def expand_sourced_leading_tabs(source: str, pandoc_exe: str) -> str:
     return expanded
 
 
-def normalize_sourced_spelling(source: str, pandoc_exe: str) -> str:
-    """Apply source spelling changes only where Pandoc validates the edit."""
-    lines = source.splitlines(keepends=True)
-    starts = [0]
-    for line in lines:
-        starts.append(starts[-1] + len(line))
-    edits: list[SourceEdit] = []
-    nodes = located_source_nodes(source, pandoc_exe)
-    for located in nodes:
-        begin = located.source_range.start
-        finish = located.source_range.end
-        if begin.line >= len(starts):
-            continue
-        start = starts[begin.line - 1] + begin.column - 1
-        kind = located.node.get("t")
-        if kind == "Div":
-            opener = lines[begin.line - 1][begin.column - 1 :]
-            match = re.match(r"^:{3,}(?=\{)", opener)
-            if match is not None:
-                edits.append(SourceEdit(start + match.end(), start + match.end(), " "))
-            continue
-        if finish.line >= len(starts):
-            continue
-        end = starts[finish.line - 1] + finish.column - 1
-        if not (0 <= start < end <= len(source)):
-            continue
-        raw = source[start:end]
-        if kind in {"Emph", "Strong"}:
-            delimiter = "__" if kind == "Strong" else "_"
-            if raw.startswith(delimiter) and raw.endswith(delimiter):
-                replacement = "*" * len(delimiter) + raw[len(delimiter) : -len(delimiter)] + "*" * len(delimiter)
-                edits.append(SourceEdit(start, end, replacement))
-        elif kind == "Link":
-            match = _SIMPLE_REFERENCE.fullmatch(raw)
-            if match is not None:
-                label, reference = match.groups()
-                if reference is None or not reference.strip() or (" ".join(label.split()).casefold() == " ".join(reference.split()).casefold()):
-                    replacement = f"[{label}][]"
-                    if replacement != raw:
-                        edits.append(SourceEdit(start, end, replacement))
-        elif kind == "LineBreak" and raw.endswith("\n") and not raw.strip():
-            # Trailing spaces are an invisible hard break; a backslash shows it.
-            edits.append(SourceEdit(start, end, "\\\n"))
-        elif kind == "Math" and raw.startswith("$") and not raw.startswith("$$"):
-            replacement = raw.replace("\n", " ")
-            if replacement != raw:
-                edits.append(SourceEdit(start, end, replacement))
-    result = source
-    for edit in sorted(edits, key=lambda item: item.start, reverse=True):
-        result = result[: edit.start] + edit.replacement + result[edit.end :]
-    if result != source:
-        check_meaning_preserved(source, result)
+def _collapsed_reference_spelling(raw: str) -> str:
+    match = _SIMPLE_REFERENCE.fullmatch(raw)
+    if match is None:
+        return raw
+    label, reference = match.groups()
+    if reference is None or not reference.strip() or " ".join(label.split()).casefold() == " ".join(reference.split()).casefold():
+        return f"[{label}][]"
+    return raw
 
-    # A backslash before a period can be removed only when Pandoc still reads
-    # the same document. In particular, a period at a wrapped line start can
-    # otherwise open a list. The lexical match proposes an edit; Pandoc decides,
-    # first for all of them at once and, if that changes the reading, one by one.
-    unescaped = _ESCAPED_PERIOD.sub(".", result)
-    if unescaped != result:
-        try:
-            check_meaning_preserved(result, unescaped)
-        except MeaningChangedError:
-            pass
-        else:
-            return unescaped
+
+def _inline_spelling(kind: PandocJson, raw: str) -> str:
+    """Normalize only the spelling associated with the parsed inline kind."""
+    if kind in ("Emph", "Strong"):
+        delimiter = "__" if kind == "Strong" else "_"
+        if raw.startswith(delimiter) and raw.endswith(delimiter):
+            marker = "*" * len(delimiter)
+            return marker + raw[len(delimiter) : -len(delimiter)] + marker
+    if kind == "Link":
+        return _collapsed_reference_spelling(raw)
+    if kind == "LineBreak" and raw.endswith("\n") and not raw.strip():
+        return "\\\n"
+    if kind == "Math" and raw.startswith("$") and not raw.startswith("$$"):
+        return raw.replace("\n", " ")
+    return raw
+
+
+def _spelling_edit(located: LocatedNode, source: str, lines: list[str], starts: list[int]) -> SourceEdit | None:
+    begin, finish = located.source_range.start, located.source_range.end
+    if begin.line >= len(starts):
+        return None
+    start = starts[begin.line - 1] + begin.column - 1
+    kind = located.node.get("t")
+    if kind == "Div":
+        match = re.match(r"^:{3,}(?=\{)", lines[begin.line - 1][begin.column - 1 :])
+        if match is not None:
+            return SourceEdit(start + match.end(), start + match.end(), " ")
+        return None
+    if finish.line >= len(starts):
+        return None
+    end = starts[finish.line - 1] + finish.column - 1
+    if not 0 <= start < end <= len(source):
+        return None
+    raw = source[start:end]
+    replacement = _inline_spelling(kind, raw)
+    if replacement != raw:
+        return SourceEdit(start, end, replacement)
+    return None
+
+
+def _unescape_periods_individually(source: str) -> str:
+    """Retain each escape whose removal changes the parsed document."""
+    result = source
     for match in reversed(list(_ESCAPED_PERIOD.finditer(result))):
         candidate = result[: match.start()] + result[match.start() + 1 :]
         try:
@@ -195,8 +193,38 @@ def normalize_sourced_spelling(source: str, pandoc_exe: str) -> str:
     return result
 
 
+def normalize_sourced_spelling(source: str, pandoc_exe: str) -> str:
+    """Apply source spelling changes only where Pandoc validates the edit.
+
+    Trailing spaces are an invisible hard break; a backslash shows it.
+
+    A backslash before a period can be removed only when Pandoc still reads
+    the same document. In particular, a period at a wrapped line start can
+    otherwise open a list. The lexical match proposes an edit; Pandoc decides,
+    first for all of them at once and, if that changes the reading, one by one.
+    """
+    lines = source.splitlines(keepends=True)
+    starts = list(accumulate(map(len, lines), initial=0))
+    edits = [edit for located in located_source_nodes(source, pandoc_exe) if (edit := _spelling_edit(located, source, lines, starts)) is not None]
+    result = _apply_edits(source, edits)
+    if result != source:
+        check_meaning_preserved(source, result)
+
+    unescaped = _ESCAPED_PERIOD.sub(".", result)
+    if unescaped == result:
+        return result
+    try:
+        check_meaning_preserved(result, unescaped)
+    except MeaningChangedError:
+        return _unescape_periods_individually(result)
+    return unescaped
+
+
 def normalize_sourced_html_block_layout(source: str, pandoc_exe: str) -> str:
-    """Join HTML tag lines to adjacent Pandoc prose blocks."""
+    """Join HTML tag lines to adjacent Pandoc prose blocks.
+
+    A block that ends at a line start ends on the line before it.
+    """
     lines = source.splitlines(keepends=True)
     starts = [0]
     for line in lines:
@@ -208,7 +236,6 @@ def normalize_sourced_html_block_layout(source: str, pandoc_exe: str) -> str:
         if any(ancestor in {"BulletList", "OrderedList", "Table", "Note", "BlockQuote"} for ancestor in located.ancestors):
             continue
         first = located.source_range.start.line - 1
-        # A block that ends at a line start ends on the line before it.
         end = located.source_range.end
         last = end.line - 1 - (1 if end.column == 1 else 0)
         if 0 < first < len(lines):
@@ -270,8 +297,9 @@ class ParagraphWrappers:
 
 
 def _escape_source_word(word: str) -> str:
-    # A protected abbreviation can contain hidden whitespace (f.<space>No).
-    # Escape its first visible word, while preserving the protected atom.
+    """A protected abbreviation can contain hidden whitespace (f.<space>No).
+    Escape its first visible word, while preserving the protected atom.
+    """
     first = re.split(f"[{_SPACE}{_TAB}{_NEWLINE}]", word, maxsplit=1)[0]
     return markdown_escape_word(first) + word[len(first) :]
 
@@ -292,9 +320,11 @@ def paragraph_wrappers(wrap: Width | Semantic) -> ParagraphWrappers:
 
 
 def _wrap_segment(text: str, first_indent: str, indent: str, wrapper: LineWrapper) -> str:
-    """Wrap one run of paragraph text, without a final newline."""
+    """Wrap one run of paragraph text, without a final newline.
+
+    Consecutive hard breaks leave a line with nothing but its break.
+    """
     if not text.strip():
-        # Consecutive hard breaks leave a line with nothing but its break.
         return first_indent
     return wrapper(text, first_indent, indent)
 
@@ -309,7 +339,58 @@ def _wrap_text(text: str, first_indent: str, indent: str, wrapper: LineWrapper) 
 
 
 def wrap_plain_paragraphs(source: str, pandoc_exe: str, wrappers: ParagraphWrappers) -> str:
-    """Wrap sourced paragraphs and preserve Pandoc inline source atoms."""
+    """Wrap sourced paragraphs and preserve Pandoc inline source atoms.
+
+    A paragraph still holding a line that opens a list on its own is one whose
+    list could not be set off (`separate_sourced_lazy_lists`); wrapping would
+    run the list into prose, so it is left as written.
+
+    A footnote definition's own blocks wrap under a four-space indent; a
+    block nested deeper in a note, or an inline note, is left as written.
+
+    Pandoc can read a table-shaped run as paragraph text when prose touches
+    its header. A standalone parse of the suffix identifies the table's
+    authored rows, which stay on their own lines in this case.
+
+    A paragraph ends at a blank line, whatever range Pandoc reports.
+
+    A fence-shaped line Pandoc reads as paragraph text is a code block to
+    CommonMark; wrapping would run the code into prose.
+
+    Pandoc reads the space after an abbreviation such as `e.g.`, and an
+    escaped space, as a non-breaking space inside one `Str`; a line
+    break there would read as an ordinary space.
+
+    A Note contains blocks sourced from its definition elsewhere.
+
+    Ordinary bracketed prose still wraps between its words. Only
+    a standalone closing bracket consumes its preceding newline.
+
+    A sourced group owns its nested atoms: hiding both would apply
+    offsets computed from the original text to an already hidden range.
+
+    Pandoc reads a line break in a joined atom as one space, so writing the
+    space keeps the atom on one line. In code, only the container's
+    prefix after the break goes with it: the quote markers, each with one
+    optional space, then the list indentation up to the content column.
+
+    Display math written over several lines keeps its authored
+    lines, less trailing spaces, and is set off from the prose.
+
+    A backslash-escaped space is a non-breaking space to Pandoc.
+
+    Text that ends before an inline closing tag keeps the space
+    that separates it from the tag.
+
+    Pandoc ignores a paragraph line's leading spaces, including a
+    lazy continuation line's missing indentation.
+
+    A task box is one only when a space follows it on its line, so it
+    is kept together with the word after it.
+
+    A GFM alert or Obsidian callout marker keeps its own line; the
+    paragraph text below it wraps as usual.
+    """
     if any(marker in source for marker in (_SPACE, _TAB, _NEWLINE)):
         raise ValueError("The source contains reserved formatter characters")
     lines = source.splitlines(keepends=True)
@@ -320,9 +401,6 @@ def wrap_plain_paragraphs(source: str, pandoc_exe: str, wrappers: ParagraphWrapp
     edits: list[SourceEdit] = []
     nodes = located_source_nodes(source, pandoc_exe)
     raw_block_ends = {(node.source_range.end.line, node.source_range.end.column) for node in nodes if node.node.get("t") == "RawBlock"}
-    # A paragraph still holding a line that opens a list on its own is one whose
-    # list could not be set off (`separate_sourced_lazy_lists`); wrapping would
-    # run the list into prose, so it is left as written.
     top_paragraphs = [node for node in nodes if node.node.get("t") == "Para" and set(node.ancestors) <= {"Div"}]
     interrupting = _interrupting_list_lines(lines, top_paragraphs, pandoc_exe)
     unwrapped_paragraphs = {
@@ -349,8 +427,6 @@ def wrap_plain_paragraphs(source: str, pandoc_exe: str, wrappers: ParagraphWrapp
         inline_prefix = (
             first.column != 1 and not (is_list or is_quote) and ((first.line, first.column) in raw_block_ends or _HTML_OPEN_LINE.fullmatch(physical_prefix) is not None)
         )
-        # A footnote definition's own blocks wrap under a four-space indent; a
-        # block nested deeper in a note, or an inline note, is left as written.
         is_note = located.ancestors[-1:] == ("Note",)
         if "Note" in located.ancestors and not is_note:
             continue
@@ -366,9 +442,6 @@ def wrap_plain_paragraphs(source: str, pandoc_exe: str, wrappers: ParagraphWrapp
         partial_end = end_before_line and last.column > 1 and inline_prefix
         if end_before_line and not partial_end:
             end_line -= 1
-        # Pandoc can read a table-shaped run as paragraph text when prose touches
-        # its header. A standalone parse of the suffix identifies the table's
-        # authored rows, which stay on their own lines in this case.
         for index in range(first.line - 1, end_line - 1):
             if "|" not in lines[index] or "|" not in lines[index + 1]:
                 continue
@@ -376,7 +449,6 @@ def wrap_plain_paragraphs(source: str, pandoc_exe: str, wrappers: ParagraphWrapp
             if any(node.node.get("t") == "Table" and not node.ancestors and node.source_range.start.line == 1 for node in located_source_nodes(suffix, pandoc_exe)):
                 end_line = index
                 break
-        # A paragraph ends at a blank line, whatever range Pandoc reports.
         for index in range(first.line, end_line):
             if not lines[index].strip(" \t>\r\n"):
                 end_line = index
@@ -391,8 +463,6 @@ def wrap_plain_paragraphs(source: str, pandoc_exe: str, wrappers: ParagraphWrapp
         old = source[start:end]
         if any(line.strip() == ":::" for line in old.splitlines()):
             continue
-        # A fence-shaped line Pandoc reads as paragraph text is a code block to
-        # CommonMark; wrapping would run the code into prose.
         if any(opens_fence(line[prefix_width:]) for line in old.splitlines()):
             continue
         protected = old
@@ -402,9 +472,6 @@ def wrap_plain_paragraphs(source: str, pandoc_exe: str, wrappers: ParagraphWrapp
         for inline in paragraph_inlines:
             if "Note" in inline.ancestors:
                 continue
-            # Pandoc reads the space after an abbreviation such as `e.g.`, and an
-            # escaped space, as a non-breaking space inside one `Str`; a line
-            # break there would read as an ordinary space.
             nonbreaking = inline.node.get("t") == "Str" and "\u00a0" in str(inline.node["c"])
             if inline.node.get("t") not in _WRAP_ATOMS and not nonbreaking:
                 continue
@@ -416,23 +483,14 @@ def wrap_plain_paragraphs(source: str, pandoc_exe: str, wrappers: ParagraphWrapp
                 raise ValueError("Pandoc returned an invalid inline source range")
             begin_offset = starts[span_start.line - 1] + span_start.column - 1
             finish_offset = starts[span_end.line - 1] + span_end.column - 1
-            # A Note contains blocks sourced from its definition elsewhere.
             if not (start <= begin_offset < finish_offset <= end):
                 continue
             if source_position(inline.node) is not None and not re.search(r"\n[ \t]*\]$", source[begin_offset:finish_offset]):
-                # Ordinary bracketed prose still wraps between its words. Only
-                # a standalone closing bracket consumes its preceding newline.
                 continue
             inline_spans.append((begin_offset - start, finish_offset - start, _span_kind(inline.node)))
-        # A sourced group owns its nested atoms: hiding both would apply
-        # offsets computed from the original text to an already hidden range.
         inline_spans = [span for span in inline_spans if not any(outer[0] <= span[0] and span[1] <= outer[1] and outer != span for outer in inline_spans)]
         if prefix_width and any("\n" in old[begin:finish] and kind in {"other", "display"} for begin, finish, kind in inline_spans):
             continue
-        # Pandoc reads a line break in a joined atom as one space, so writing the
-        # space keeps the atom on one line. In code, only the container's
-        # prefix after the break goes with it: the quote markers, each with one
-        # optional space, then the list indentation up to the content column.
         physical = lines[first.line - 1][:prefix_width]
         quote_width = physical.rfind(">") + 1
         if quote_width and physical[quote_width : quote_width + 1] == " ":
@@ -447,19 +505,14 @@ def wrap_plain_paragraphs(source: str, pandoc_exe: str, wrappers: ParagraphWrapp
                 span = _TEXT_BREAK.sub(" ", span)
             hidden = span.translate(_HIDE)
             if kind == "display" and "\n" in span:
-                # Display math written over several lines keeps its authored
-                # lines, less trailing spaces, and is set off from the prose.
                 hidden = _TRAILING_SPACE.sub("", span).translate(_HIDE)
                 display_math.append(hidden)
             protected = protected[:begin] + hidden + protected[finish:]
-        # A backslash-escaped space is a non-breaking space to Pandoc.
         protected = _ESCAPED_SPACE.sub(lambda match: match.group(1) + "\\" + _SPACE, protected)
         if inline_prefix:
             leading = " " if protected.startswith(" ") else ""
             content = protected.lstrip(" ")
             wrapped = wrappers.inline(content, " " * (prefix_width + len(leading)), "")
-            # Text that ends before an inline closing tag keeps the space
-            # that separates it from the tag.
             wrapped = (leading + wrapped[prefix_width + len(leading) :] + ("\n" if old.endswith("\n") else "") + (" " if old.endswith(" ") else "")).translate(_SHOW)
             if wrapped != old:
                 edits.append(SourceEdit(start, end, wrapped))
@@ -489,15 +542,9 @@ def wrap_plain_paragraphs(source: str, pandoc_exe: str, wrappers: ParagraphWrapp
             elif is_quote:
                 content = "".join(line[prefix_width:] for line in protected_lines)
             else:
-                # Pandoc ignores a paragraph line's leading spaces, including a
-                # lazy continuation line's missing indentation.
                 content = protected_lines[0][prefix_width:] + "".join(line.lstrip(" ") for line in protected_lines[1:])
-            # A task box is one only when a space follows it on its line, so it
-            # is kept together with the word after it.
             if is_list:
                 content = _TASK_BOX.sub(lambda match: match.group(0).translate(_HIDE), content, count=1)
-            # A GFM alert or Obsidian callout marker keeps its own line; the
-            # paragraph text below it wraps as usual.
             alert_header = ""
             marker = _ALERT_MARKER.match(content) if is_quote and not is_list else None
             if marker is not None:
@@ -604,51 +651,58 @@ def _last_inline_text(value: PandocJson) -> str:
     return next((text for child in reversed(children) if (text := _last_inline_text(child))), "")
 
 
+def _joins_hyphenated_word(before: str, after: str) -> bool:
+    if not before.endswith("-") or not after:
+        return False
+    first_word = after.split()[0] if after.split() else ""
+    return first_word.strip(".,;:!?").lower() not in SUSPENSION_WORDS and (after[0].isdigit() or after[0].islower() or after[0] in "$\\")
+
+
+def _hyphen_break_edit(before: PandocJson, item: PandocJson, after: PandocJson, source: str, starts: list[int]) -> SourceEdit | None:
+    """A sourced soft break joins only compatible adjacent inline words."""
+    position = source_position(item)
+    if position is None or position.end.line > len(starts):
+        return None
+    wrapper = cast(dict[str, PandocJson], item)
+    content = cast(list[PandocJson], wrapper["c"])
+    if content[1] != [{"t": "SoftBreak"}]:
+        return None
+    if not _joins_hyphenated_word(_last_inline_text(before), _first_inline_text(after)):
+        return None
+    start = starts[position.start.line - 1] + position.start.column - 1
+    end = starts[position.end.line - 1] + position.end.column - 1
+    if source[start:end] in {"\n", "\r\n"}:
+        return SourceEdit(start, end, "")
+    return None
+
+
+def _hyphen_break_edits(value: PandocJson, source: str, starts: list[int]) -> Iterator[SourceEdit]:
+    """Walk nested AST containers in document order, examining sibling triples."""
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            if 0 < index < len(value) - 1:
+                edit = _hyphen_break_edit(value[index - 1], item, value[index + 1], source, starts)
+                if edit is not None:
+                    yield edit
+            yield from _hyphen_break_edits(item, source, starts)
+    elif isinstance(value, dict):
+        for child in value.values():
+            yield from _hyphen_break_edits(child, source, starts)
+
+
 def join_sourced_hyphen_breaks(source: str, pandoc_exe: str) -> tuple[str, int]:
     """Close soft breaks after a hyphen when the following Pandoc inline joins it."""
-    lines = source.splitlines(keepends=True)
-    starts = [0]
-    for line in lines:
-        starts.append(starts[-1] + len(line))
-
-    edits: list[SourceEdit] = []
-
-    def visit(value: PandocJson) -> None:
-        if isinstance(value, list):
-            for index, item in enumerate(value):
-                position = source_position(item)
-                if position is not None and 0 < index < len(value) - 1:
-                    wrapper = cast(dict[str, PandocJson], item)
-                    content = cast(list[PandocJson], wrapper["c"])
-                    if content[1] == [{"t": "SoftBreak"}]:
-                        before = _last_inline_text(value[index - 1])
-                        after = _first_inline_text(value[index + 1])
-                        first_word = after.split()[0] if after.split() else ""
-                        joins = (
-                            before.endswith("-")
-                            and bool(after)
-                            and first_word.strip(".,;:!?").lower() not in SUSPENSION_WORDS
-                            and (after[0].isdigit() or after[0].islower() or after[0] in "$\\")
-                        )
-                        if joins and position.end.line <= len(lines) + 1:
-                            start = starts[position.start.line - 1] + position.start.column - 1
-                            end = starts[position.end.line - 1] + position.end.column - 1
-                            if source[start:end] in {"\n", "\r\n"}:
-                                edits.append(SourceEdit(start, end, ""))
-                visit(item)
-        elif isinstance(value, dict):
-            for child in value.values():
-                visit(child)
-
-    visit(read_source_ast(source, pandoc_exe))
-    result = source
-    for edit in sorted(edits, key=lambda item: item.start, reverse=True):
-        result = result[: edit.start] + edit.replacement + result[edit.end :]
-    return result, len(edits)
+    starts = list(accumulate(map(len, source.splitlines(keepends=True)), initial=0))
+    edits = list(_hyphen_break_edits(read_source_ast(source, pandoc_exe), source, starts))
+    return _apply_edits(source, edits), len(edits)
 
 
 def set_sourced_list_spacing(source: str, pandoc_exe: str, spacing: ListSpacing) -> str:
-    """Change gaps between items identified by Pandoc list nodes to `spacing`."""
+    """Change gaps between items identified by Pandoc list nodes to `spacing`.
+
+    An item whose text starts on the line after its marker has its
+    marker on an earlier line; its gap is left as written.
+    """
     if spacing is ListSpacing.preserve:
         return source
     loose = spacing is ListSpacing.loose
@@ -683,8 +737,6 @@ def set_sourced_list_spacing(source: str, pandoc_exe: str, spacing: ListSpacing)
             if position is None or not (1 < position.start.line <= len(lines)):
                 continue
             line_index = position.start.line - 1
-            # An item whose text starts on the line after its marker has its
-            # marker on an earlier line; its gap is left as written.
             if not lines[line_index][: position.start.column - 1].strip(" \t>"):
                 continue
             blank = "\n"
@@ -716,12 +768,16 @@ def set_sourced_list_spacing(source: str, pandoc_exe: str, spacing: ListSpacing)
 
 
 def normalize_sourced_marker_spacing(source: str, pandoc_exe: str) -> str:
-    """
-    Write a top-level list marker at the line start with one space after it,
+    """Write a top-level list marker at the line start with one space after it,
     moving the item's other lines left by the same amount.
 
     Five or more spaces after a marker start indented code, so only two to four
     are closed up.
+
+    (line, indentation, offset of the spaces after the marker, surplus
+    spaces, content column)
+
+    An item's blocks sit in the list's position wrapper and the list.
     """
     lines = source.splitlines(keepends=True)
     starts = list(accumulate(map(len, lines), initial=0))
@@ -734,12 +790,9 @@ def normalize_sourced_marker_spacing(source: str, pandoc_exe: str) -> str:
             continue
         first = located.source_range.start.line
         last = min(located.source_range.end.line - 1, len(lines))
-        # (line, indentation, offset of the spaces after the marker, surplus
-        # spaces, content column)
         items: list[tuple[int, int, int, int, int]] = []
         for block in nodes:
             line = block.source_range.start.line
-            # An item's blocks sit in the list's position wrapper and the list.
             item_ancestors = (*located.ancestors, "Div", located.node.get("t"))
             if not (first <= line <= last) or block.ancestors != item_ancestors:
                 continue
@@ -935,7 +988,10 @@ def _cell_ranges(row: PandocJson, lines: list[str]) -> list[tuple[int, int]]:
 
 
 def _pipe_tables(source: str, pandoc_exe: str) -> list[_PipeTable]:
-    """Each Pandoc pipe table that starts a line outside any container but a div."""
+    """Each Pandoc pipe table that starts a line outside any container but a div.
+
+    Pandoc drops a header whose cells are all empty.
+    """
     lines = source.splitlines(keepends=True)
     texts = source.split("\n")
     tables: list[_PipeTable] = []
@@ -952,7 +1008,6 @@ def _pipe_tables(source: str, pandoc_exe: str) -> list[_PipeTable]:
             last -= 1
         rows = [lines[index].rstrip("\r\n") for index in range(first - 1, last)]
         content = _json_list(located.node["c"])
-        # Pandoc drops a header whose cells are all empty.
         head = [_cell_ranges(row, texts) for row in _json_list(_json_list(content[3])[1])]
         body = [_cell_ranges(row, texts) for part in _json_list(content[4]) for row in _json_list(_json_list(part)[3])]
         colspecs = list(map(_json_list, _json_list(content[2])))
@@ -1096,14 +1151,16 @@ def separate_sourced_note_definitions(source: str, pandoc_exe: str) -> str:
 
 
 def normalize_sourced_quote_blank_lines(source: str, pandoc_exe: str) -> str:
-    """Write a space after the marker of an empty blockquote line."""
+    """Write a space after the marker of an empty blockquote line.
+
+    Blank lines inside a quoted list or code block keep the bare marker.
+    """
     lines = source.splitlines(keepends=True)
     starts = [0]
     for line in lines:
         starts.append(starts[-1] + len(line))
     edits: set[SourceEdit] = set()
     nodes = located_source_nodes(source, pandoc_exe)
-    # Blank lines inside a quoted list or code block keep the bare marker.
     kept_lines = {
         index
         for node in nodes
@@ -1145,6 +1202,10 @@ def apply_sourced_smart_quotes(source: str, pandoc_exe: str) -> str:
 
 
 def _apply_smart_quotes_once(source: str, pandoc_exe: str) -> str:
+    """Quotes pair within one block of text, so each paragraph, plain block,
+    heading, and table row is styled on its own; a stray quote elsewhere
+    cannot pair with them.
+    """
     lines = source.splitlines(keepends=True)
     starts = [0]
     for line in lines:
@@ -1160,9 +1221,6 @@ def _apply_smart_quotes_once(source: str, pandoc_exe: str) -> str:
         return (start, end) if 0 <= start < end <= len(source) else None
 
     nodes = located_source_nodes(source, pandoc_exe)
-    # Quotes pair within one block of text, so each paragraph, plain block,
-    # heading, and table row is styled on its own; a stray quote elsewhere
-    # cannot pair with them.
     runs: list[tuple[int, int]] = []
     for located in nodes:
         kind = located.node.get("t")
@@ -1204,7 +1262,12 @@ def _apply_smart_quotes_once(source: str, pandoc_exe: str) -> str:
 
 
 def apply_sourced_ellipses(source: str, pandoc_exe: str) -> str:
-    """Style ellipses only where Pandoc decoded literal prose to an ellipsis."""
+    """Style ellipses only where Pandoc decoded literal prose to an ellipsis.
+
+    What follows the ellipsis decides its spacing, and wrapping moves line
+    breaks, so a break inside the paragraph is looked across: the window
+    ends at the next line's first character, or at the paragraph's end.
+    """
     lines = source.splitlines(keepends=True)
     starts = [0]
     for line in lines:
@@ -1232,9 +1295,6 @@ def apply_sourced_ellipses(source: str, pandoc_exe: str) -> str:
             right += 1
         while right < len(source) and source[right] in " \t":
             right += 1
-        # What follows the ellipsis decides its spacing, and wrapping moves line
-        # breaks, so a break inside the paragraph is looked across: the window
-        # ends at the next line's first character, or at the paragraph's end.
         if right < len(source) and source[right] == "\n":
             following = right + 1
             while following < len(source) and source[following] in " \t>":
@@ -1294,12 +1354,14 @@ def set_sourced_heading_spacing(source: str, pandoc_exe: str) -> str:
 
 
 def set_sourced_tag_block_spacing(source: str, pandoc_exe: str) -> str:
-    """
-    Separate a template tag line from a list or table directly beside it.
+    """Separate a template tag line from a list or table directly beside it.
 
     Pandoc's `flowmark_tags` reader already reads the tag line as its own block.
     The blank line keeps CommonMark readers such as Markdoc from reading the tag
     as lazy continuation text of the list or table.
+
+    A range ends where the next block starts, so it can span trailing blank
+    lines; adjacency is judged from the node's last non-blank line.
     """
     lines = source.splitlines(keepends=True)
     starts = [0]
@@ -1315,8 +1377,6 @@ def set_sourced_tag_block_spacing(source: str, pandoc_exe: str) -> str:
     ]
     blocks = [node for node in nodes if node.node.get("t") in {"BulletList", "OrderedList", "Table"}]
 
-    # A range ends where the next block starts, so it can span trailing blank
-    # lines; adjacency is judged from the node's last non-blank line.
     def last_content_line(node: LocatedNode) -> int:
         last = min(node.source_range.end.line, len(lines) + 1) - 1
         while last > node.source_range.start.line and not lines[last - 1].strip():
@@ -1340,10 +1400,12 @@ def set_sourced_tag_block_spacing(source: str, pandoc_exe: str) -> str:
 
 
 def _interrupting_list_lines(lines: list[str], paragraphs: list[LocatedNode], pandoc_exe: str) -> set[int]:
-    """
-    The 1-based lines after the first of `paragraphs` that open a list when read
+    """The 1-based lines after the first of `paragraphs` that open a list when read
     on their own: a bullet list, or an ordered list starting at 1, the lists
     CommonMark lets interrupt a paragraph.
+
+    Probe every candidate line in one parse, each on its own between unindented
+    paragraphs that close any list the line before opened.
     """
     candidates = [
         line_number
@@ -1356,8 +1418,6 @@ def _interrupting_list_lines(lines: list[str], paragraphs: list[LocatedNode], pa
     ]
     if not candidates:
         return set()
-    # Probe every candidate line in one parse, each on its own between unindented
-    # paragraphs that close any list the line before opened.
     probe = "".join(f"x\n\n{lines[line_number - 1].rstrip()}\n\n" for line_number in candidates)
     list_starts: set[int] = set()
     for located in located_source_nodes(probe, pandoc_exe):
@@ -1373,14 +1433,18 @@ def _interrupting_list_lines(lines: list[str], paragraphs: list[LocatedNode], pa
 
 
 def separate_sourced_lazy_lists(source: str, pandoc_exe: str) -> str:
-    """
-    Set off a list that the author wrote directly under a paragraph line.
+    """Set off a list that the author wrote directly under a paragraph line.
 
     Pandoc's Markdown reader does not let a list interrupt a paragraph, so it reads
     such bullets as paragraph text; CommonMark reads a list, as the author drew
     it. A blank line before the first bullet gives Pandoc the same list. Following
     CommonMark's interruption rule, only a bullet list or an ordered list starting
     at 1 counts, so a wrapped line such as `2019. The year` stays prose.
+
+    The new list must read as the paragraph text it replaces, which the
+    lazy_list normalization checks; a list holding a fenced code block does
+    not, and its paragraph is left as written. Pandoc decides, first for all
+    lists at once and, if that fails, one by one.
     """
     lines = source.splitlines(keepends=True)
     starts = [0]
@@ -1403,10 +1467,6 @@ def separate_sourced_lazy_lists(source: str, pandoc_exe: str) -> str:
             result = result[:offset] + "\n" + result[offset:]
         return result
 
-    # The new list must read as the paragraph text it replaces, which the
-    # lazy_list normalization checks; a list holding a fenced code block does
-    # not, and its paragraph is left as written. Pandoc decides, first for all
-    # lists at once and, if that fails, one by one.
     candidate = separated(blank_before)
     if candidate == source:
         return source
@@ -1430,19 +1490,19 @@ def format_sourced_markdown(
     options: FormatOptions,
     line_wrapper: LineWrapper | None = None,
 ) -> tuple[str, int]:
-    """
-    Run the formatting edits `options` selects through one Pandoc source map,
+    """Run the formatting edits `options` selects through one Pandoc source map,
     and return the result and the number of line breaks closed after a hyphen.
     `line_wrapper`, when given, wraps every paragraph in place of the wrapping
     `options.wrap` selects. Nothing here checks that the result reads as the
     source does; the caller decides that.
+
+    Indentation settles before wrapping, which measures lines with it.
     """
     result = expand_sourced_leading_tabs(source, pandoc_exe)
     result = normalize_sourced_spelling(result, pandoc_exe)
     result = set_sourced_tag_block_spacing(result, pandoc_exe)
     result = separate_sourced_lazy_lists(result, pandoc_exe)
     result = separate_sourced_note_definitions(result, pandoc_exe)
-    # Indentation settles before wrapping, which measures lines with it.
     result = normalize_sourced_marker_spacing(result, pandoc_exe)
     result = normalize_sourced_list_indentation(result, pandoc_exe)
     result = normalize_sourced_html_block_layout(result, pandoc_exe)

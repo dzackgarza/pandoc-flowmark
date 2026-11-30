@@ -55,6 +55,7 @@ from flowmark.pandoc_lint import (
     PandocMessage,
     parse_pandoc_for_lint,
 )
+from flowmark.pandoc_reader import PandocResourceError
 
 
 class Severity(StrEnum):
@@ -270,27 +271,31 @@ def lint_text(
     if options is None:
         options = LintOptions()
 
-    try:
-        pandoc = parse_pandoc_for_lint(text)
-    except PandocLintUnavailableError as error:
-        raise RuntimeError(str(error)) from error
-
     registry = _registry(options)
     settings = _effective_settings(options)
     validate_rule_settings(registry, settings)
-    findings = [_pandoc_message_finding(text, message) for message in pandoc.messages]
-    if pandoc.document is not None:
-        findings.extend(
-            run_registered_rules(
-                RuleContext(
-                    text=text,
-                    pandoc_document=pandoc.document,
-                    source_path=source_path,
-                    data=options.context,
-                ),
-                registry,
-                settings,
+    try:
+        pandoc = parse_pandoc_for_lint(text)
+        findings = [_pandoc_message_finding(text, message) for message in pandoc.messages]
+        if pandoc.document is not None:
+            findings.extend(
+                run_registered_rules(
+                    RuleContext(
+                        text=text,
+                        pandoc_document=pandoc.document,
+                        source_path=source_path,
+                        data=options.context,
+                    ),
+                    registry,
+                    settings,
+                )
             )
+    except PandocLintUnavailableError as error:
+        raise RuntimeError(str(error)) from error
+    except PandocResourceError as error:
+        return _diagnostics_from_findings(
+            text,
+            [_pandoc_message_finding(text, PandocMessage("error", str(error), None, None))],
         )
     findings = apply_rule_policy(findings, registry, settings)
     diagnostics = _diagnostics_from_findings(text, findings)
