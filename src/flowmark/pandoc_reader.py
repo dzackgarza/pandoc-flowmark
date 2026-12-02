@@ -8,8 +8,10 @@ import os
 import shutil
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 from typing import cast
 
+from flowmark.lint_dependencies import record_path
 from flowmark.pandoc_dialect import PANDOC_FORMAT
 
 PandocJson = str | int | float | bool | None | list["PandocJson"] | dict[str, "PandocJson"]
@@ -98,6 +100,7 @@ def pandoc_executable() -> str:
     executable = shutil.which(name)
     if executable is None:
         raise PandocUnavailableError(f"Flowmark requires the source-position Pandoc reader `{name}`.")
+    record_path(Path(executable))
     return executable
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pathspec
@@ -17,28 +18,26 @@ def read_ignore_file(path: Path) -> pathspec.PathSpec | None:
         text = path.read_text()
     except OSError, UnicodeDecodeError:
         return None
-    lines = [
-        line
-        for line in text.splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    ]
+    lines = [line for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
     if not lines:
         return None
     return pathspec.PathSpec.from_lines("gitignore", lines)
 
 
-def load_gitignore(directory: Path) -> pathspec.PathSpec | None:
+def load_gitignore(directory: Path, *, observe_path: Callable[[Path], Path] | None = None) -> pathspec.PathSpec | None:
     """
     Read `.gitignore` in the given directory and return a compiled `PathSpec`,
     or `None` if the file doesn't exist or is empty.
     """
     gitignore = directory / ".gitignore"
+    if observe_path is not None:
+        gitignore = observe_path(gitignore)
     if not gitignore.is_file():
         return None
     return read_ignore_file(gitignore)
 
 
-def load_tool_ignore(tool_name: str, start_dir: Path) -> pathspec.PathSpec | None:
+def load_tool_ignore(tool_name: str, start_dir: Path, *, observe_path: Callable[[Path], Path] | None = None) -> pathspec.PathSpec | None:
     """
     Walk up from `start_dir` looking for `.{tool_name}ignore` (e.g., `.flowmarkignore`).
     Returns compiled `PathSpec` from first found, or `None`.
@@ -47,6 +46,8 @@ def load_tool_ignore(tool_name: str, start_dir: Path) -> pathspec.PathSpec | Non
     current = start_dir.resolve()
     while True:
         candidate = current / ignore_name
+        if observe_path is not None:
+            candidate = observe_path(candidate)
         if candidate.is_file():
             return read_ignore_file(candidate)
         parent = current.parent

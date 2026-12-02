@@ -24,6 +24,7 @@ from rapidfuzz.distance import OSA
 
 import flowmark.lint_rules as core
 from flowmark.bibliography import bibliography_keys
+from flowmark.lint_dependencies import record_glob, record_path, record_tree
 from flowmark.lint_engine import (
     LintRule,
     RuleCheck,
@@ -231,7 +232,7 @@ _TEXSTUDIO_INDEX_PATH = Path(__file__).with_name("data") / "texstudio-command-in
 
 def _load_texstudio_index() -> _TexstudioIndex:
     path = _TEXSTUDIO_INDEX_PATH
-    raw = cast(object, json.loads(path.read_text()))
+    raw = cast(object, json.loads(record_path(path).read_text()))
     if not isinstance(raw, dict):
         raise ValueError(f"Invalid TeXstudio command index: {path}")
     root = cast(dict[str, object], raw)
@@ -487,13 +488,14 @@ def _context_texstudio_roots(
 ) -> tuple[set[str], set[str]]:
     """The packages and classes that the `tex` context loads for every document."""
 
+    record_path(_TEXSTUDIO_INDEX_PATH)
     package_roots = set(_strings(data.get("packages")))
     class_roots = set(_strings(data.get("classes")))
     for path in _macro_source_files(source_path, data):
         if path.suffix.casefold() not in {".tex", ".sty", ".cls"}:
             continue
         try:
-            packages, classes = _package_names_from_tex(path.read_text())
+            packages, classes = _package_names_from_tex(record_path(path).read_text())
         except OSError as error:
             raise ValueError(f"Cannot read macro source {path}: {error}") from error
         package_roots.update(packages)
@@ -774,18 +776,18 @@ def _macro_source_files(source_path: Path | None, data: Mapping[str, object]) ->
 
         matches: list[Path]
         if any(char in str(candidate) for char in "*?["):
-            matches = [Path(item) for item in glob.glob(str(candidate), recursive=True)]
-        elif candidate.exists():
+            matches = [Path(item) for item in glob.glob(str(record_glob(candidate)), recursive=True)]
+        elif record_path(candidate).exists():
             matches = [candidate]
         else:
             raise ValueError(f"Macro source does not exist: {spec}")
 
         for match in matches:
-            if match.is_dir():
-                for file_path in sorted(match.rglob("*")):
-                    if file_path.is_file() and file_path.suffix.casefold() in _MACRO_SOURCE_EXTENSIONS:
+            if record_path(match).is_dir():
+                for file_path in sorted(record_tree(match).rglob("*")):
+                    if record_path(file_path).is_file() and file_path.suffix.casefold() in _MACRO_SOURCE_EXTENSIONS:
                         resolved[str(file_path.resolve())] = file_path.resolve()
-            elif match.is_file() and match.suffix.casefold() in _MACRO_SOURCE_EXTENSIONS:
+            elif record_path(match).is_file() and match.suffix.casefold() in _MACRO_SOURCE_EXTENSIONS:
                 resolved[str(match.resolve())] = match.resolve()
 
     return [resolved[key] for key in sorted(resolved)]
@@ -810,7 +812,7 @@ def _macro_aliases(context: RuleContext) -> Mapping[str, tuple[str, ...]]:
         if not path.is_absolute():
             path = base / path
         try:
-            value = cast(object, json.loads(path.read_text()))
+            value = cast(object, json.loads(record_path(path).read_text()))
         except (OSError, json.JSONDecodeError) as error:
             raise ValueError(f"Cannot read macro aliases {path}: {error}") from error
         for alias, canonical in _mapping(value).items():
@@ -852,7 +854,7 @@ def _macro_inventory(
     for path in _macro_source_files(context.source_path, data):
         if path.suffix.casefold() == ".json":
             try:
-                value = cast(object, json.loads(path.read_text()))
+                value = cast(object, json.loads(record_path(path).read_text()))
             except (OSError, json.JSONDecodeError) as error:
                 raise ValueError(f"Cannot read macro source {path}: {error}") from error
             for raw_name, definition in _json_macro_mapping(value).items():
@@ -866,7 +868,7 @@ def _macro_inventory(
             continue
 
         try:
-            source = path.read_text()
+            source = record_path(path).read_text()
         except OSError as error:
             raise ValueError(f"Cannot read macro source {path}: {error}") from error
         file_commands, file_definitions = _tex_macro_definitions(source)
@@ -1981,11 +1983,12 @@ def _candidate_names(path: str, kind: str) -> list[str]:
 
 
 def _recursive_files(context: RuleContext, root: Path) -> list[Path]:
+    record_tree(root)
     key = f"authoring/files/{root.resolve()}"
     cached = context.cache.get(key)
     if isinstance(cached, list):
         return cast(list[Path], cached)
-    files = [path for path in root.rglob("*") if path.is_file()] if root.is_dir() else []
+    files = [path for path in root.rglob("*") if record_path(path).is_file()] if root.is_dir() else []
     context.cache[key] = files
     return files
 
@@ -1999,8 +2002,8 @@ class SearchRoot(NamedTuple):
 
 def _resolve_in_root(context: RuleContext, root: SearchRoot, names: Sequence[str]) -> Path | None:
     for name in names:
-        candidate = (root.path / name).resolve()
-        if candidate.is_file():
+        candidate = record_path(root.path / name).resolve()
+        if record_path(candidate).is_file():
             return candidate
     if not root.recursive:
         return None
@@ -2031,7 +2034,7 @@ def _resource_exists(
 
     authored_path = Path(authored.strip()).expanduser()
     if authored_path.is_absolute():
-        return any((authored_path.parent / Path(name).name).is_file() for name in names)
+        return any(record_path(authored_path.parent / Path(name).name).is_file() for name in names)
 
     ordinary: list[SearchRoot] = []
     if source_dir is not None:
@@ -2389,7 +2392,7 @@ def _citation_keys(context: RuleContext) -> frozenset[str] | None:
         value = _mapping(context.pandoc_document.get("meta")).get("bibliography")
         authored = core.meta_strings(cast(PandocJson, value)) if value is not None else []
         paths = [base / Path(item).expanduser() for item in authored]
-        if any(not path.is_file() for path in paths):
+        if any(not record_path(path).is_file() for path in paths):
             return None
     if not paths:
         return None

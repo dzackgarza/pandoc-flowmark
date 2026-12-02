@@ -26,6 +26,7 @@ from typing import cast
 from urllib.parse import unquote, urlsplit
 
 from flowmark.linewrapping.atomic_patterns import INLINE_MATH
+from flowmark.lint_dependencies import record_path
 from flowmark.lint_engine import (
     LintRule,
     RuleCheck,
@@ -1508,7 +1509,7 @@ def _pandoc_resource_findings(
         for resource in _meta_strings(value):
             if not _is_explicit_local_resource(resource):
                 continue
-            if _resolve_local_resource(source_path, resource).exists():
+            if record_path(_resolve_local_resource(source_path, resource)).exists():
                 continue
             start, end = _locate_after(text, (resource,), search_from)
             if end > start:
@@ -2191,7 +2192,7 @@ def _resolve_local_resource(source_path: Path, value: str) -> Path:
 
 def _target_pandoc_ids(path: Path) -> set[str] | None:
     try:
-        target_text = path.read_text()
+        target_text = record_path(path).read_text()
     except OSError, UnicodeError:
         return None
     parsed = parse_pandoc_for_lint(target_text)
@@ -2213,7 +2214,7 @@ def _local_destination_finding(
         return None
     relative = Path(unquote(parsed.path))
     target = relative if relative.is_absolute() else source_path.parent / relative
-    if not target.exists():
+    if not record_path(target).exists():
         return RuleFinding(
             "link/missing-local-target",
             "warning",

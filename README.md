@@ -454,6 +454,18 @@ flowmark-lint --max-line-length 100 README.md
 
 Editor/stdin clients can supply `--source-path PATH` so relative links and cross-file Markdown fragments are checked against the document’s real location.
 
+For caching lint results, pass `--depfile PATH` to write a UTF-8 JSON dependency manifest separately from the usual diagnostics. This works for stdin, individual files, directories, and globs, and also writes the manifest when lint finds violations (exit status 1). Use a fresh output path outside any input search tree; only consume a manifest from a completed invocation. An I/O error writing the manifest is a CLI error (exit status 2).
+
+The version 1 manifest has four sorted, deduplicated collections:
+
+- `paths`: absolute paths consulted by lint, including missing candidates, configuration discovery, context files, macro sources, local links and resources, bibliographies, plugin sources and file-discovery ignore files.
+- `trees`: absolute recursive search roots, including roots that do not yet exist. Re-enumerate each root with `Path(root).rglob("*")` (including directories), not just the root's modification time.
+- `globs`: absolute macro-source patterns evaluated with `glob.glob(pattern, recursive=True)`.
+- `path_globs`: objects with `root` and `pattern` for document discovery, evaluated with `Path(root).glob(pattern)`.
+
+A cache must account for the existence and contents of each path and for the current membership and member states of every search descriptor. A missing path is a distinct state; adding a file in a previously empty nested directory must invalidate a cached miss even when the top-level root's modification time is unchanged. The manifest is the union over the invocation, not a separate list per document. Keep the stdin text (when applicable), CLI options, working directory, environment and installed lint implementation in the cache key as well. Lint extensions can report their own additional filesystem inputs by calling `record_path`, `record_tree`, `record_glob` or `record_path_glob` from `flowmark.lint_dependencies` at their corresponding read or search sites; arbitrary extension code is not intercepted.
+
+
 ### Mathematical authoring rules
 
 Some rules need facts only the surrounding project knows: which macros exist, which packages are loaded, where reference targets live.
