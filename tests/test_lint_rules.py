@@ -9,13 +9,8 @@ import pytest
 from flowmark.lint import LintOptions, StyleRule, lint_text
 
 
-def rule_ids(
-    text: str, *, options: LintOptions | None = None, source_path: Path | None = None
-) -> set[str]:
-    return {
-        diagnostic.rule
-        for diagnostic in lint_text(text, options, source_path=source_path)
-    }
+def rule_ids(text: str, *, options: LintOptions | None = None, source_path: Path | None = None) -> set[str]:
+    return {diagnostic.rule for diagnostic in lint_text(text, options, source_path=source_path)}
 
 
 @pytest.mark.parametrize(
@@ -71,9 +66,7 @@ def rule_ids(
         ("$$\nSpec R \\to Proj S\n$$\n", "math/bare-operator"),
     ],
 )
-def test_default_rules_cover_common_structural_and_semantic_failures(
-    source: str, expected: str
-) -> None:
+def test_default_rules_cover_common_structural_and_semantic_failures(source: str, expected: str) -> None:
     assert expected in rule_ids(source)
 
 
@@ -127,11 +120,7 @@ def test_tikz_fence_attributes_rule_rejects_every_nonbare_tikz_fence(
     opener: str,
 ) -> None:
     source = f"{opener}\nA\n{opener[:3]}\n"
-    findings = [
-        diagnostic
-        for diagnostic in lint_text(source)
-        if diagnostic.rule == "tikz/fence-attributes"
-    ]
+    findings = [diagnostic for diagnostic in lint_text(source) if diagnostic.rule == "tikz/fence-attributes"]
     assert len(findings) == 1
     assert findings[0].line == 1
     assert findings[0].column == 1
@@ -150,9 +139,7 @@ def test_tikz_fence_attributes_rule_rejects_every_nonbare_tikz_fence(
     ],
 )
 def test_tikz_environment_wrappers_are_rejected(source: str) -> None:
-    diagnostics = [
-        item for item in lint_text(source) if item.rule == "tikz/environment-wrapper"
-    ]
+    diagnostics = [item for item in lint_text(source) if item.rule == "tikz/environment-wrapper"]
     assert len(diagnostics) == 1
     assert diagnostics[0].severity.value == "error"
 
@@ -163,9 +150,7 @@ def test_tikz_environment_text_inside_literal_code_is_not_reclassified() -> None
 
 
 def test_short_inline_safe_display_math_warns() -> None:
-    findings = [
-        item for item in lint_text("$$x=y$$\n") if item.rule == "math/display-economy"
-    ]
+    findings = [item for item in lint_text("$$x=y$$\n") if item.rule == "math/display-economy"]
     assert len(findings) == 1
     assert findings[0].severity.value == "warning"
     assert findings[0].fix is None
@@ -180,29 +165,17 @@ def test_short_inline_safe_display_math_warns() -> None:
     ],
 )
 def test_inline_structural_sequences_are_rejected(source: str) -> None:
-    findings = [
-        item
-        for item in lint_text(source)
-        if item.rule == "math/structural-sequence-display"
-    ]
+    findings = [item for item in lint_text(source) if item.rule == "math/structural-sequence-display"]
     assert len(findings) == 1
     assert findings[0].severity.value == "error"
 
 
 def test_single_inline_arrow_is_not_a_structural_sequence() -> None:
-    assert "math/structural-sequence-display" not in rule_ids(
-        "The morphism $A\\xrightarrow{f}B$ is monic.\n"
-    )
+    assert "math/structural-sequence-display" not in rule_ids("The morphism $A\\xrightarrow{f}B$ is monic.\n")
 
 
-def test_arrow_chain_inside_kernel_is_not_reclassified_by_prior_sequence_prose() -> (
-    None
-):
-    source = (
-        "Tensor the cokernel sequence with $\\QQ$.\n"
-        "The universal property gives "
-        "$X\\isoto\\ker\\qty{A\\too B\\too C}$.\n"
-    )
+def test_arrow_chain_inside_kernel_is_not_reclassified_by_prior_sequence_prose() -> None:
+    source = "Tensor the cokernel sequence with $\\QQ$.\nThe universal property gives $X\\isoto\\ker\\qty{A\\too B\\too C}$.\n"
     assert "math/structural-sequence-display" not in rule_ids(source)
 
 
@@ -268,9 +241,7 @@ def test_untyped_vague_claims_warn_without_a_math_referent(phrase: str) -> None:
 
 
 def test_vague_claim_with_math_referent_in_clause_is_accepted() -> None:
-    source = (
-        "The mixed terms vanish for $b(x,y)$. The map is natural for $f:X\\to Y$.\n"
-    )
+    source = "The mixed terms vanish for $b(x,y)$. The map is natural for $f:X\\to Y$.\n"
     assert "prose/untyped-vague-claim" not in rule_ids(source)
 
 
@@ -316,14 +287,8 @@ def test_pandoc_allows_atx_heading_levels_above_six() -> None:
 
 
 def test_heading_inside_nested_fenced_div_is_structural_rule_at_any_level() -> None:
-    source = (
-        "# Outside\n\n::: {.definition}\n::: {.proof}\n####### Deep heading\n:::\n:::\n"
-    )
-    findings = [
-        diagnostic
-        for diagnostic in lint_text(source)
-        if diagnostic.rule == "structure/heading-in-fenced-div"
-    ]
+    source = "# Outside\n\n::: {.definition}\n::: {.proof}\n####### Deep heading\n:::\n:::\n"
+    findings = [diagnostic for diagnostic in lint_text(source) if diagnostic.rule == "structure/heading-in-fenced-div"]
     assert len(findings) == 1
     assert findings[0].line == 5
 
@@ -335,34 +300,20 @@ def test_heading_lookalike_in_code_fence_inside_div_is_not_a_heading_rule() -> N
 
 def test_nested_fenced_div_warns_on_inner_opener() -> None:
     source = ":::: {.definition}\nOuter.\n\n::: {.proof}\nInner.\n:::\n::::\n"
-    findings = [
-        diagnostic
-        for diagnostic in lint_text(source)
-        if diagnostic.rule == "structure/nested-fenced-div"
-    ]
+    findings = [diagnostic for diagnostic in lint_text(source) if diagnostic.rule == "structure/nested-fenced-div"]
     assert len(findings) == 1
     assert findings[0].line == 4
     assert findings[0].column == 1
 
 
 def test_each_nested_div_beyond_top_level_warns() -> None:
-    source = (
-        "::::: {.outer}\n\n:::: {.middle}\n\n::: {.inner}\nText.\n:::\n::::\n:::::\n"
-    )
-    findings = [
-        diagnostic
-        for diagnostic in lint_text(source)
-        if diagnostic.rule == "structure/nested-fenced-div"
-    ]
+    source = "::::: {.outer}\n\n:::: {.middle}\n\n::: {.inner}\nText.\n:::\n::::\n:::::\n"
+    findings = [diagnostic for diagnostic in lint_text(source) if diagnostic.rule == "structure/nested-fenced-div"]
     assert [finding.line for finding in findings] == [3, 5]
 
 
 def bold_label_findings(source: str) -> list[tuple[int, int, str]]:
-    return [
-        (diagnostic.line, diagnostic.column, diagnostic.message)
-        for diagnostic in lint_text(source)
-        if diagnostic.rule == "structure/bold-label"
-    ]
+    return [(diagnostic.line, diagnostic.column, diagnostic.message) for diagnostic in lint_text(source) if diagnostic.rule == "structure/bold-label"]
 
 
 @pytest.mark.parametrize(
@@ -378,9 +329,7 @@ def bold_label_findings(source: str) -> list[tuple[int, int, str]]:
         ("::: {.example}\n**Warning.** Careful.\n:::\n", "warning"),
     ],
 )
-def test_bold_run_in_label_warns_with_environment(
-    source: str, environment: str
-) -> None:
+def test_bold_run_in_label_warns_with_environment(source: str, environment: str) -> None:
     findings = bold_label_findings(source)
     assert len(findings) == 1
     assert f"`::: {{.{environment}}}`" in findings[0][2]
@@ -393,8 +342,7 @@ def test_bold_run_in_label_warns_with_environment(
         "**Bold** words open this sentence.\n",
         "- **Item.** In a list.\n",
         "~~~markdown\n**Question.** Literal.\n~~~\n",
-        "**A bold opening sentence that runs far past any label length limit at all.** "
-        "Text.\n",
+        "**A bold opening sentence that runs far past any label length limit at all.** Text.\n",
     ],
 )
 def test_bold_text_that_is_not_a_run_in_label_does_not_warn(source: str) -> None:
@@ -402,30 +350,17 @@ def test_bold_text_that_is_not_a_run_in_label_does_not_warn(source: str) -> None
 
 
 def test_bold_label_location_skips_earlier_unflagged_bold_paragraphs() -> None:
-    source = (
-        "**Bold** words open this sentence.\n"
-        "**wrapped** continuation line.\n\n"
-        "# Section\n"
-        "**Question.** What?\n"
-    )
+    source = "**Bold** words open this sentence.\n**wrapped** continuation line.\n\n# Section\n**Question.** What?\n"
     assert [finding[:2] for finding in bold_label_findings(source)] == [(5, 1)]
 
 
 def test_bold_label_location_follows_lists_and_display_math() -> None:
-    source = (
-        "- **Item.** In a list.\n"
-        "**Lemma.** Lazy continuation.\n\n"
-        "$$\nx\n$$\n\n"
-        "**$G$-sets.** Defined here.\n\n"
-        "  **Theorem.** Indented.\n"
-    )
+    source = "- **Item.** In a list.\n**Lemma.** Lazy continuation.\n\n$$\nx\n$$\n\n**$G$-sets.** Defined here.\n\n  **Theorem.** Indented.\n"
     assert [finding[:2] for finding in bold_label_findings(source)] == [(8, 1), (10, 3)]
 
 
 def test_bold_label_without_environment_name_lists_choices() -> None:
-    (finding,) = bold_label_findings(
-        "**Why care** about this?\n\nText.\n\n**Why care**\n"
-    )
+    (finding,) = bold_label_findings("**Why care** about this?\n\nText.\n\n**Why care**\n")
     assert "`::: {.theorem}`, `::: {.definition}` or `::: {.remark}`" in finding[2]
 
 
@@ -435,11 +370,7 @@ def test_bold_numbered_section_title_suggests_heading() -> None:
 
 
 def manual_numbering(source: str) -> list[tuple[int, str]]:
-    return [
-        (diagnostic.line, source.splitlines()[diagnostic.line - 1])
-        for diagnostic in lint_text(source)
-        if diagnostic.rule == "numbering/manual"
-    ]
+    return [(diagnostic.line, source.splitlines()[diagnostic.line - 1]) for diagnostic in lint_text(source) if diagnostic.rule == "numbering/manual"]
 
 
 @pytest.mark.parametrize(
@@ -459,11 +390,7 @@ def manual_numbering(source: str) -> list[tuple[int, str]]:
     ],
 )
 def test_hand_numbered_items_are_errors(source: str) -> None:
-    (diagnostic,) = [
-        diagnostic
-        for diagnostic in lint_text(source)
-        if diagnostic.rule == "numbering/manual"
-    ]
+    (diagnostic,) = [diagnostic for diagnostic in lint_text(source) if diagnostic.rule == "numbering/manual"]
     assert diagnostic.severity == "error"
 
 
@@ -502,21 +429,13 @@ def test_references_match_hand_numbers_only_within_their_family() -> None:
 
 def test_nested_div_opener_without_space_before_attributes_is_located() -> None:
     source = "::::{.outer}\n\n:::{.inner}\nText.\n:::\n::::\n"
-    (finding,) = [
-        diagnostic
-        for diagnostic in lint_text(source)
-        if diagnostic.rule == "structure/nested-fenced-div"
-    ]
+    (finding,) = [diagnostic for diagnostic in lint_text(source) if diagnostic.rule == "structure/nested-fenced-div"]
     assert finding.line == 3
 
 
 def test_heading_changed_by_smart_typography_is_located() -> None:
     source = "# Notes\n\n## Borel's theor-- \"fixed\" points...\n\n## Borel's theorem\n\n## Borel's theorem\n"
-    (finding,) = [
-        diagnostic
-        for diagnostic in lint_text(source)
-        if diagnostic.rule == "heading/duplicate"
-    ]
+    (finding,) = [diagnostic for diagnostic in lint_text(source) if diagnostic.rule == "heading/duplicate"]
     assert finding.line == 7
 
 
@@ -525,24 +444,9 @@ def test_sibling_fenced_divs_do_not_warn_as_nested() -> None:
     assert "structure/nested-fenced-div" not in rule_ids(source)
 
 
-def test_div_fence_lookalike_inside_code_does_not_affect_nested_div_reconciliation() -> (
-    None
-):
-    source = (
-        ":::: {.outer}\n\n"
-        "~~~markdown\n"
-        "::: {.not-a-div}\n"
-        "~~~\n\n"
-        "::: {.inner}\n"
-        "Text.\n"
-        ":::\n"
-        "::::\n"
-    )
-    findings = [
-        diagnostic
-        for diagnostic in lint_text(source)
-        if diagnostic.rule == "structure/nested-fenced-div"
-    ]
+def test_div_fence_lookalike_inside_code_does_not_affect_nested_div_reconciliation() -> None:
+    source = ":::: {.outer}\n\n~~~markdown\n::: {.not-a-div}\n~~~\n\n::: {.inner}\nText.\n:::\n::::\n"
+    findings = [diagnostic for diagnostic in lint_text(source) if diagnostic.rule == "structure/nested-fenced-div"]
     assert len(findings) == 1
     assert findings[0].line == 7
 
@@ -565,9 +469,6 @@ def test_padded_link_text_is_valid_pandoc_link_not_malformed_syntax() -> None:
     ],
 )
 def test_unparsed_math_openers_are_not_reclassified_as_math_errors(source: str) -> None:
-    # Pandoc leaves these as ordinary text because no Math node is formed. The
-    # linter may diagnose TeX *inside recognized Math*, but it must not invent a
-    # second delimiter grammar to infer attempted math from prose.
     assert not any(rule.startswith("math/unclosed-") for rule in rule_ids(source))
 
 
@@ -635,9 +536,7 @@ def test_tex_and_math_examples_inside_code_fences_are_literal() -> None:
 
 def test_valid_reference_footnote_fragment_and_image_are_quiet() -> None:
     source = (
-        "# Target Heading\n\n"
-        "[reference][ref] and [fragment](#target-heading) and ![diagram](image.png).\n\n"
-        "Text[^note].\n\n[ref]: https://example.com\n[^note]: Footnote.\n"
+        "# Target Heading\n\n[reference][ref] and [fragment](#target-heading) and ![diagram](image.png).\n\nText[^note].\n\n[ref]: https://example.com\n[^note]: Footnote.\n"
     )
     assert lint_text(source) == []
 
@@ -732,11 +631,7 @@ MATH_IN_PROSE = (
 
 
 def _findings(source: str, rule: str) -> list[str]:
-    return [
-        source.splitlines()[d.line - 1][d.column - 1 : d.end_column - 1]
-        for d in lint_text(source)
-        if d.rule == rule and d.line == d.end_line
-    ]
+    return [source.splitlines()[d.line - 1][d.column - 1 : d.end_column - 1] for d in lint_text(source) if d.rule == rule and d.line == d.end_line]
 
 
 def test_tex_notation_outside_math_mode_is_reported() -> None:
@@ -754,7 +649,7 @@ def test_tex_notation_outside_math_mode_is_reported() -> None:
         "^n",
         "^n",
         "\\mu",
-    ]  # `\[a_i\]` is math: the dialect enables `tex_math_single_backslash`.
+    ]
 
 
 def test_unicode_math_symbols_outside_math_mode_are_reported() -> None:
@@ -768,9 +663,7 @@ def test_code_spans_are_those_pandoc_reads() -> None:
     the stray backtick with the next one, across the cell bars, and `x_0` in the
     following row is prose.
     """
-    assert "math/outside-math-mode" not in rule_ids(
-        "A stray ` backtick.\n\nThen `x_0 in R^n` in code.\n"
-    )
+    assert "math/outside-math-mode" not in rule_ids("A stray ` backtick.\n\nThen `x_0 in R^n` in code.\n")
     table = "| a | b |\n| --- | --- |\n| stray ` | y |\n| `x_0` | `R^n` |\n"
     assert _findings(table, "math/outside-math-mode") == ["_0", "^n"]
 
@@ -813,14 +706,47 @@ def test_unicode_in_a_footnote_label_is_not_reported() -> None:
     assert _findings(source, "math/unicode-symbol") == ["⊗", "→"]
 
 
-def test_unicode_math_symbols_are_reported_in_code_and_math_too() -> None:
-    """Only a fence that names its language keeps Unicode: Lean's syntax uses it."""
-    source = (
-        "Code `x ∈ M`, math $α$.\n\n"
-        "```\nψ_p(∇): T → End(E)\n```\n\n"
-        "```lean\ntheorem t : ∀ n : ℕ, n = n := fun _ => rfl\n```\n"
-    )
-    assert _findings(source, "math/unicode-symbol") == ["∈", "α", "ψ", "∇", "→"]
+def test_unicode_math_symbols_in_math_and_untyped_fences() -> None:
+    """Math and unnamed fences retain diagnostics; literal spans and named fences do not."""
+    source = "Code `x ∈ M`, math $α$.\n\n```\nψ_p(∇): T → End(E)\n```\n\n```lean\ntheorem t : ∀ n : ℕ, n = n := fun _ => rfl\n```\n"
+    assert _findings(source, "math/unicode-symbol") == ["α", "ψ", "∇", "→"]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("<!-- F₂d and Γ₂d -->\n", []),
+        ("Example `AltBil⊆SkewBil` and `γ`.\n", []),
+        (
+            "γ <!-- γ --> `γ` **γ** [γ](https://example.org/)\n",
+            [(1, 1), (1, 20), (1, 25)],
+        ),
+        ("``γ ` δ`` γ\n", [(1, 11)]),
+        ("A `γ\nδ` γ\n", [(2, 4)]),
+        ("γ <!--\nγ\n--> γ\n", [(1, 1), (3, 5)]),
+        ("<!-- γ --> γ\n", [(1, 12)]),
+        ("> <!-- γ\n> δ -->\n> γ\n", [(3, 3)]),
+        ("| A | B |\n| --- | --- |\n| `γ` | γ |\n", [(3, 9)]),
+        ("A[^n].\n\n[^n]: `γ` δ <!-- α -->\n", [(3, 11)]),
+        ("A `γ` and `δ\n\nγ\n", [(1, 12), (3, 1)]),
+        ("A \\<!-- γ --> and \\`δ\\`.\n", [(1, 9), (1, 21)]),
+        ('<span title="γ">δ</span>\n', [(1, 14), (1, 17)]),
+        ("A\t`γ`\tδ\n", [(1, 7)]),
+        ("γ x^`γ`^ γ\n", [(1, 1), (1, 10)]),
+        ("γ x~`γ`~ γ\n", [(1, 1), (1, 10)]),
+        ("x^γ`β`α^\n", [(1, 3), (1, 7)]),
+        ("x~γ``β`δ``α~\n", [(1, 3), (1, 11)]),
+        ("x^γ\\`β\\`α^\n", [(1, 3), (1, 9)]),
+        ("x^γ`β&amp;δ`α^\n", [(1, 3), (1, 13)]),
+    ],
+)
+def test_unicode_math_symbols_exclude_parsed_comments_and_code_spans(source: str, expected: list[tuple[int, int]]) -> None:
+    """Use real Pandoc syntax, not a textual delimiter heuristic; retain source positions."""
+    diagnostics = [d for d in lint_text(source) if d.rule == "math/unicode-symbol"]
+    assert [(d.line, d.column) for d in diagnostics] == expected
+    for diagnostic in diagnostics:
+        assert diagnostic.end_line == diagnostic.line
+        assert diagnostic.end_column == diagnostic.column + 1
 
 
 def test_headings_with_inline_math_or_code_are_still_headings() -> None:
@@ -873,11 +799,7 @@ def test_math_notation_rules_are_quiet_on_prose_code_math_and_urls() -> None:
 
 
 def rule_lines(source: str, rule: str) -> list[int]:
-    return [
-        diagnostic.line
-        for diagnostic in lint_text(source)
-        if diagnostic.rule == rule and diagnostic.severity == "error"
-    ]
+    return [diagnostic.line for diagnostic in lint_text(source) if diagnostic.rule == rule and diagnostic.severity == "error"]
 
 
 def test_yaml_keys_after_the_front_matter_are_errors() -> None:
@@ -935,18 +857,12 @@ def test_code_that_is_not_a_file_path_passes(source: str) -> None:
 
 
 def test_table_rows_wider_than_the_header_are_errors() -> None:
-    source = (
-        "| Note | Link |\n| --- | --- |\n| a | [[target|label]] |\n"
-        "| b | [[target\\|label]] |\n| c |\n"
-    )
+    source = "| Note | Link |\n| --- | --- |\n| a | [[target|label]] |\n| b | [[target\\|label]] |\n| c |\n"
     assert rule_lines(source, "table/dropped-cells") == [3]
 
 
 def test_cross_reference_ids_without_at_are_errors() -> None:
-    source = (
-        "The proof of `lem:divisibilityTcoOne` assumes uniqueness.\n\n"
-        "By lem:divisibilityTcoOne and (thm:main), see `eq:quadratic-form`.\n"
-    )
+    source = "The proof of `lem:divisibilityTcoOne` assumes uniqueness.\n\nBy lem:divisibilityTcoOne and (thm:main), see `eq:quadratic-form`.\n"
     assert rule_lines(source, "link/reference-format") == [1, 3, 3, 3]
 
 

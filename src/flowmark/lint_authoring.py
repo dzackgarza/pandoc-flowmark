@@ -24,6 +24,7 @@ from rapidfuzz.distance import OSA
 
 import flowmark.lint_rules as core
 from flowmark.bibliography import bibliography_keys
+from flowmark.lint_dependencies import record_glob, record_path, record_tree
 from flowmark.lint_engine import (
     LintRule,
     RuleCheck,
@@ -231,7 +232,7 @@ _TEXSTUDIO_INDEX_PATH = Path(__file__).with_name("data") / "texstudio-command-in
 
 def _load_texstudio_index() -> _TexstudioIndex:
     path = _TEXSTUDIO_INDEX_PATH
-    raw = cast(object, json.loads(path.read_text()))
+    raw = cast(object, json.loads(record_path(path).read_text()))
     if not isinstance(raw, dict):
         raise ValueError(f"Invalid TeXstudio command index: {path}")
     root = cast(dict[str, object], raw)
@@ -392,6 +393,13 @@ def _header_includes_text(
     Pandoc reads each metadata value as Markdown, so `\\usepackage{x}` is an
     escaped backslash and a Str, not a RawInline: the LaTeX writer escapes it
     and the preamble loads nothing.
+
+    Pandoc reads a YAML metadata block anywhere in the document; a key in
+    flow style has no line of its own, so the finding then marks the start.
+
+    The source spelling that Pandoc unescapes to the entry. When the
+    source is spelled another way (a YAML-escaped string), the finding
+    marks the key and offers no edit.
     """
 
     meta = context.pandoc_document.get("meta")
@@ -401,8 +409,6 @@ def _header_includes_text(
     if value is None:
         return []
     entries = [pandoc_plain(node) for node in walk_pandoc(value) if node.get("t") in {"Para", "Plain", "MetaInlines"} and _has_tex_text(node.get("c"))]
-    # Pandoc reads a YAML metadata block anywhere in the document; a key in
-    # flow style has no line of its own, so the finding then marks the start.
     key = _HEADER_INCLUDES_KEY.search(context.text)
     key_start, key_end = (key.start(), key.end()) if key is not None else (0, 0)
     findings: list[RuleFinding] = []
@@ -412,9 +418,6 @@ def _header_includes_text(
             + "as Markdown, where `\\\\` is an escaped backslash, so the LaTeX preamble "
             + "gets the escaped text and loads nothing. Write the TeX with single backslashes."
         )
-        # The source spelling that Pandoc unescapes to the entry. When the
-        # source is spelled another way (a YAML-escaped string), the finding
-        # marks the key and offers no edit.
         escaped = re.compile(r"(?<!\\)" + re.escape(entry.replace("\\", "\\\\")))
         source = escaped.search(context.text, key_end)
         if source is None:
@@ -485,13 +488,14 @@ def _context_texstudio_roots(
 ) -> tuple[set[str], set[str]]:
     """The packages and classes that the `tex` context loads for every document."""
 
+    record_path(_TEXSTUDIO_INDEX_PATH)
     package_roots = set(_strings(data.get("packages")))
     class_roots = set(_strings(data.get("classes")))
     for path in _macro_source_files(source_path, data):
         if path.suffix.casefold() not in {".tex", ".sty", ".cls"}:
             continue
         try:
-            packages, classes = _package_names_from_tex(path.read_text())
+            packages, classes = _package_names_from_tex(record_path(path).read_text())
         except OSError as error:
             raise ValueError(f"Cannot read macro source {path}: {error}") from error
         package_roots.update(packages)
@@ -772,18 +776,18 @@ def _macro_source_files(source_path: Path | None, data: Mapping[str, object]) ->
 
         matches: list[Path]
         if any(char in str(candidate) for char in "*?["):
-            matches = [Path(item) for item in glob.glob(str(candidate), recursive=True)]
-        elif candidate.exists():
+            matches = [Path(item) for item in glob.glob(str(record_glob(candidate)), recursive=True)]
+        elif record_path(candidate).exists():
             matches = [candidate]
         else:
             raise ValueError(f"Macro source does not exist: {spec}")
 
         for match in matches:
-            if match.is_dir():
-                for file_path in sorted(match.rglob("*")):
-                    if file_path.is_file() and file_path.suffix.casefold() in _MACRO_SOURCE_EXTENSIONS:
+            if record_path(match).is_dir():
+                for file_path in sorted(record_tree(match).rglob("*")):
+                    if record_path(file_path).is_file() and file_path.suffix.casefold() in _MACRO_SOURCE_EXTENSIONS:
                         resolved[str(file_path.resolve())] = file_path.resolve()
-            elif match.is_file() and match.suffix.casefold() in _MACRO_SOURCE_EXTENSIONS:
+            elif record_path(match).is_file() and match.suffix.casefold() in _MACRO_SOURCE_EXTENSIONS:
                 resolved[str(match.resolve())] = match.resolve()
 
     return [resolved[key] for key in sorted(resolved)]
@@ -808,7 +812,7 @@ def _macro_aliases(context: RuleContext) -> Mapping[str, tuple[str, ...]]:
         if not path.is_absolute():
             path = base / path
         try:
-            value = cast(object, json.loads(path.read_text()))
+            value = cast(object, json.loads(record_path(path).read_text()))
         except (OSError, json.JSONDecodeError) as error:
             raise ValueError(f"Cannot read macro aliases {path}: {error}") from error
         for alias, canonical in _mapping(value).items():
@@ -850,7 +854,7 @@ def _macro_inventory(
     for path in _macro_source_files(context.source_path, data):
         if path.suffix.casefold() == ".json":
             try:
-                value = cast(object, json.loads(path.read_text()))
+                value = cast(object, json.loads(record_path(path).read_text()))
             except (OSError, json.JSONDecodeError) as error:
                 raise ValueError(f"Cannot read macro source {path}: {error}") from error
             for raw_name, definition in _json_macro_mapping(value).items():
@@ -864,7 +868,7 @@ def _macro_inventory(
             continue
 
         try:
-            source = path.read_text()
+            source = record_path(path).read_text()
         except OSError as error:
             raise ValueError(f"Cannot read macro source {path}: {error}") from error
         file_commands, file_definitions = _tex_macro_definitions(source)
@@ -928,9 +932,10 @@ def _normalize_tex_for_macro_match(source: str) -> _NormalizedTex:
 
 
 def _macro_pattern(definition: _MacroDefinition) -> re.Pattern[str] | None:
+    """Normalization drops braces, so an argument at either end of the body has
+    no delimiter and its extent in the document is unknowable.
+    """
     normalized = _normalize_tex_for_macro_match(definition.replacement).text
-    # Normalization drops braces, so an argument at either end of the body has
-    # no delimiter and its extent in the document is unknowable.
     if re.match(r"#[1-9]", normalized) or re.search(r"#[1-9]$", normalized):
         return None
     placeholders = list(re.finditer(r"#([1-9])", normalized))
@@ -1005,7 +1010,7 @@ def _delimiter_macro_candidates(
     grouped: dict[tuple[str, str], list[_MacroDefinition]] = {}
     for definition in definitions:
         signature = _delimiter_signature(definition)
-        if signature is not None and definition.name in _HOUSE_DELIMITER_NAMES.get(signature, ()):
+        if signature is not None and signature in _HOUSE_DELIMITER_NAMES and definition.name in _HOUSE_DELIMITER_NAMES[signature]:
             grouped.setdefault(signature, []).append(definition)
     return {signature: tuple(sorted(items, key=lambda item: item.name)) for signature, items in grouped.items()}
 
@@ -1555,6 +1560,9 @@ def _choice_of_meaning(names: Sequence[str]) -> str:
 
 
 def _retired_alias_finding(command: str, canonical: tuple[str, ...], start: int) -> RuleFinding:
+    """A rename to the one canonical name keeps the meaning, so a batch fix
+    may apply it; with several names the author chooses the meaning.
+    """
     suggestions = tuple(Suggestion(f"Use `{name}`", name) for name in canonical)
     if len(canonical) == 1:
         message = f"`{command}` is a retired alias of `{canonical[0]}`; use `{canonical[0]}`."
@@ -1567,8 +1575,6 @@ def _retired_alias_finding(command: str, canonical: tuple[str, ...], start: int)
         start,
         start + len(command),
         suggestions=suggestions,
-        # A rename to the one canonical name keeps the meaning, so a batch fix
-        # may apply it; with several names the author chooses the meaning.
         fix=suggestions[0] if len(canonical) == 1 else None,
         data={"command": command, "kind": "retired-alias", "canonical": canonical},
     )
@@ -1678,10 +1684,14 @@ def _user_macro_candidates(
     context: RuleContext,
     _options: Mapping[str, object],
 ) -> Iterable[RuleFinding]:
+    """Per matched source span: macro name -> (definition, concrete invocation).
+    The invocation is None when an argument cannot be recovered from the match.
+
+    Name each macro by the call that would replace the matched text, or
+    by its signature when an argument could not be recovered.
+    """
     _known, definitions = _macro_inventory(context)
     matchers = _macro_matchers(definitions)
-    # Per matched source span: macro name -> (definition, concrete invocation).
-    # The invocation is None when an argument cannot be recovered from the match.
     span_candidates: dict[tuple[int, int], dict[str, tuple[_MacroDefinition, str | None]]] = {}
     for start, end in cast(list[tuple[int, int]], _source_analysis(context)["math"]):
         source = context.text[start:end]
@@ -1702,8 +1712,6 @@ def _user_macro_candidates(
         ):
             continue
         names = sorted(candidates_by_name)
-        # Name each macro by the call that would replace the matched text, or
-        # by its signature when an argument could not be recovered.
         replacements = [f"`{candidates_by_name[name][1] or _macro_invocation(candidates_by_name[name][0])}`" for name in names]
         matched = " ".join(context.text[authored_from:authored_to].split())
         if len(names) == 1:
@@ -1747,6 +1755,8 @@ def _script_operand(source: str, end: int) -> tuple[int, str] | None:
 
     TeX's math atom owns its scripts; command arguments remain inside the base.
     See Knuth, The TeXbook, chapter 16 (math lists and sub/superscripts).
+
+    TeX reads adjacent letters as separate atoms.
     """
     argument = _argument_start(source, end)
     if argument is None:
@@ -1771,7 +1781,6 @@ def _script_operand(source: str, end: int) -> tuple[int, str] | None:
     if _CONTROL_WORD.fullmatch(operand):
         return start, operand
     if operand and operand[-1].isalnum():
-        # TeX reads adjacent letters as separate atoms.
         return content_to - 1, operand[-1]
     return None
 
@@ -1974,11 +1983,12 @@ def _candidate_names(path: str, kind: str) -> list[str]:
 
 
 def _recursive_files(context: RuleContext, root: Path) -> list[Path]:
+    record_tree(root)
     key = f"authoring/files/{root.resolve()}"
     cached = context.cache.get(key)
     if isinstance(cached, list):
         return cast(list[Path], cached)
-    files = [path for path in root.rglob("*") if path.is_file()] if root.is_dir() else []
+    files = [path for path in root.rglob("*") if record_path(path).is_file()] if root.is_dir() else []
     context.cache[key] = files
     return files
 
@@ -1992,8 +2002,8 @@ class SearchRoot(NamedTuple):
 
 def _resolve_in_root(context: RuleContext, root: SearchRoot, names: Sequence[str]) -> Path | None:
     for name in names:
-        candidate = (root.path / name).resolve()
-        if candidate.is_file():
+        candidate = record_path(root.path / name).resolve()
+        if record_path(candidate).is_file():
             return candidate
     if not root.recursive:
         return None
@@ -2024,7 +2034,7 @@ def _resource_exists(
 
     authored_path = Path(authored.strip()).expanduser()
     if authored_path.is_absolute():
-        return any((authored_path.parent / Path(name).name).is_file() for name in names)
+        return any(record_path(authored_path.parent / Path(name).name).is_file() for name in names)
 
     ordinary: list[SearchRoot] = []
     if source_dir is not None:
@@ -2218,6 +2228,9 @@ def _div_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
 
 
 def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
+    """A same-stem key under another prefix is the likeliest intent; then
+    the same-prefix keys closest to this one.
+    """
     data = _reference_data(context)
     snapshot = _mapping(data.get("snapshot"))
     resolutions = _mapping(data.get("resolutions"))
@@ -2296,8 +2309,6 @@ def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding
                     candidates.append(candidate)
                 elif candidate_family and candidate_family != family and candidate_remainder == remainder:
                     cross_family.append(candidate)
-            # A same-stem key under another prefix is the likeliest intent; then
-            # the same-prefix keys closest to this one.
             likely = sorted(cross_family) or [str(choice) for choice, _distance, _index in process.extract(key, candidates, scorer=OSA.distance, limit=3)]
             start, end = _range(occurrence.get("range"))
             findings.append(
@@ -2381,7 +2392,7 @@ def _citation_keys(context: RuleContext) -> frozenset[str] | None:
         value = _mapping(context.pandoc_document.get("meta")).get("bibliography")
         authored = core.meta_strings(cast(PandocJson, value)) if value is not None else []
         paths = [base / Path(item).expanduser() for item in authored]
-        if any(not path.is_file() for path in paths):
+        if any(not record_path(path).is_file() for path in paths):
             return None
     if not paths:
         return None
@@ -2389,6 +2400,11 @@ def _citation_keys(context: RuleContext) -> frozenset[str] | None:
 
 
 def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
+    """Rendered, `[@fig:a; @smith2020]` is "fig. 1, (Smith 2020)" and two
+    adjacent brackets are "fig. 1 (Smith 2020)": both read as the figure
+    being credited to the source. A connecting word keeps them apart:
+    "fig. 1 and (Smith 2020)".
+    """
     data = _reference_data(context)
     citation_keys = _citation_keys(context) if rule == "citation/missing-bibliography-entry" else None
     findings: list[RuleFinding] = []
@@ -2411,10 +2427,6 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
         families = [_reference_family(key, data) for key in keys]
         supported = sum(family is not None for family in families)
         if rule == "citation/mixed-reference-types" and supported > 0 and supported < len(keys):
-            # Rendered, `[@fig:a; @smith2020]` is "fig. 1, (Smith 2020)" and two
-            # adjacent brackets are "fig. 1 (Smith 2020)": both read as the figure
-            # being credited to the source. A connecting word keeps them apart:
-            # "fig. 1 and (Smith 2020)".
             references = [key for key, family in zip(keys, families, strict=True) if family]
             citations = [key for key, family in zip(keys, families, strict=True) if not family]
             reference_text = f"@{references[0]}" if len(references) == 1 else "[" + "; ".join(f"@{key}" for key in references) + "]"
@@ -2524,7 +2536,7 @@ def _wikilink_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
                 )
             )
         if rule == "link/ambiguous-wikilink" and status == "ambiguous":
-            candidates = [_mapping(candidate) for candidate in cast(Sequence[object], resolution.get("candidates", ()))]
+            candidates = [_mapping(candidate) for candidate in cast(Sequence[object], resolution["candidates"])]
             findings.append(
                 RuleFinding(
                     rule,

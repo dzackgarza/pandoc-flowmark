@@ -18,6 +18,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Protocol, cast
 
+from flowmark.lint_dependencies import record_path
 from flowmark.pandoc_lint import PandocJson
 
 
@@ -141,16 +142,14 @@ def _register_plugin_object(registry: RuleRegistry, plugin: object, label: str) 
         if callable(register):
             _ = register(registry)
             return
-    raise TypeError(
-        f"Lint plugin {label!r} must be a callable or expose register_lint_rules(registry)"
-    )
+    raise TypeError(f"Lint plugin {label!r} must be a callable or expose register_lint_rules(registry)")
 
 
 def _load_plugin_module(specifier: str) -> ModuleType:
     path = Path(specifier)
-    if path.suffix == ".py" or path.exists():
-        resolved = path.expanduser().resolve()
-        if not resolved.is_file():
+    if path.suffix == ".py" or record_path(path).exists():
+        resolved = record_path(path.expanduser()).resolve()
+        if not record_path(resolved).is_file():
             raise ValueError(f"Lint plugin path does not name a file: {specifier}")
         module_name = f"_flowmark_lint_plugin_{abs(hash(str(resolved)))}"
         module_spec = importlib.util.spec_from_file_location(module_name, resolved)
@@ -164,7 +163,10 @@ def _load_plugin_module(specifier: str) -> ModuleType:
             _ = sys.modules.pop(module_name, None)
             raise
         return module
-    return importlib.import_module(specifier)
+    module = importlib.import_module(specifier)
+    if module.__file__ is not None:
+        record_path(Path(module.__file__))
+    return module
 
 
 def load_installed_lint_plugins(registry: RuleRegistry) -> None:
@@ -172,6 +174,9 @@ def load_installed_lint_plugins(registry: RuleRegistry) -> None:
 
     for entry_point in metadata.entry_points(group="flowmark.lint_rules"):
         plugin = cast(object, entry_point.load())
+        module = sys.modules.get(entry_point.module)
+        if module is not None and module.__file__ is not None:
+            record_path(Path(module.__file__))
         _register_plugin_object(registry, plugin, entry_point.name)
 
 
@@ -196,9 +201,7 @@ def parse_rule_setting(value: object) -> RuleSetting:
         level = None if level_value is None else RuleLevel(str(level_value))
         options = {str(key): item for key, item in typed.items() if key != "level"}
         return RuleSetting(level=level, options=options)
-    raise ValueError(
-        "Lint rule setting must be a level string, boolean, or table with a 'level' key"
-    )
+    raise ValueError("Lint rule setting must be a level string, boolean, or table with a 'level' key")
 
 
 def normalize_rule_settings(
@@ -267,14 +270,10 @@ def run_registered_rules(
         level = effective_rule_level(rule, setting, rule.default_level.value)
         if level == RuleLevel.OFF:
             continue
-        options: Mapping[str, object] = (
-            _empty_mapping() if setting is None else setting.options
-        )
+        options: Mapping[str, object] = _empty_mapping() if setting is None else setting.options
         for finding in rule.check(context, options):
             if finding.rule != rule.name:
-                raise ValueError(
-                    f"Rule {rule.name!r} emitted finding for {finding.rule!r}"
-                )
+                raise ValueError(f"Rule {rule.name!r} emitted finding for {finding.rule!r}")
             findings.append(
                 RuleFinding(
                     rule=finding.rule,
