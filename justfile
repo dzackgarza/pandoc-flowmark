@@ -7,44 +7,54 @@ ai_review_ci_local_delegation := "global-justfile"
 ai_review_ci_default_branch := "main"
 
 [doc("List available recipes.")]
+[private]
 default:
     @just --list
 
 [doc("Run the commit-tier QC gate through global ai-review-ci (invoked by pre-commit).")]
+[private]
 test-commit:
     @just -f ~/ai-review-ci/justfiles/python.just -d . test-commit
 
 [doc("Run the push-tier QC gate: global suite plus flowmark's golden CLI tests.")]
+[private]
 test-push:
     @just -f ~/ai-review-ci/justfiles/python.just -d . test-push
     @make test-golden
 
 [doc("Run the CI acceptance gate: global CI QC plus flowmark's golden CLI tests.")]
+[private]
 test-ci:
     @just -f ~/ai-review-ci/justfiles/python.just -d . test-ci
     @make test-golden
 
 [doc("Run the full local suite (pytest + golden tryscript tests) for the dev inner loop.")]
+[private]
 test:
     @make test
 
 [doc("Run only the Python unit tests (fast inner loop).")]
+[private]
 test-unit:
     uv run pytest
 
 [doc("Run the golden CLI tests.")]
+[private]
 test-golden:
     @make test-golden
 
 [doc("Auto-format docs/markdown with flowmark.")]
+[private]
 format:
     @make format
 
 [doc("Build the distribution.")]
+[private]
 build:
     @make build
 
 [doc("Install the pinned pandoc-flowmark reader into `bindir`.")]
+[private]
 install-pandoc-flowmark bindir=(home_directory() / ".local/bin"):
     #!/usr/bin/env bash
     set -euo pipefail
@@ -58,5 +68,10 @@ install-pandoc-flowmark bindir=(home_directory() / ".local/bin"):
     pandoc-flowmark --version | head -1
 
 [doc("Run the scheduled whole-tree audit (semgrep and debt scans) through the central implementation.")]
+[private]
 ambient:
     @just -f ~/ai-review-ci/justfiles/python.just -d . ambient
+
+[doc("Run one test file or an exact case in that file.")]
+test-file file case="":
+    @ai-test-focus --runner pytest --file {{quote(file)}} {{if case == "" { "" } else { "--case " + quote(case) }}}
