@@ -230,10 +230,10 @@ def _config_for(
     if args.no_config:
         return LintConfig()
     if args.config is not None:
-        config_path = Path(args.config)
-        if not record_path(config_path).is_file():
+        explicit_config_path = Path(args.config)
+        if not record_path(explicit_config_path).is_file():
             parser.error(f"Flowmark config does not exist: {args.config}")
-        return _load(config_path, parser)
+        return _load(explicit_config_path, parser)
 
     source_path = cast(str | None, args.source_path)
     if path == "-" and source_path is not None:
