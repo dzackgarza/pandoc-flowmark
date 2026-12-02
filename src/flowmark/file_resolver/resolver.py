@@ -19,6 +19,10 @@ from flowmark.file_resolver.types import FileResolverConfig
 _GLOB_CHARS = frozenset("*?[")
 
 
+def _identity_path(path: Path) -> Path:
+    return path
+
+
 class FileResolver:
     """
     Discovers files matching configured include patterns while respecting
@@ -36,9 +40,9 @@ class FileResolver:
         observe_tree: Callable[[Path], Path] | None = None,
         observe_glob: Callable[[Path, str], None] | None = None,
     ) -> None:
-        self._observe_path = observe_path or (lambda path: path)
-        self._observe_tree = observe_tree or (lambda path: path)
-        self._observe_glob = observe_glob
+        self._observe_path: Callable[[Path], Path] = observe_path if observe_path is not None else _identity_path
+        self._observe_tree: Callable[[Path], Path] = observe_tree if observe_tree is not None else _identity_path
+        self._observe_glob: Callable[[Path, str], None] | None = observe_glob
         self._config: FileResolverConfig = config
         self._exclude_spec: pathspec.PathSpec = pathspec.PathSpec.from_lines("gitignore", config.effective_exclude)
         self._include_spec: pathspec.PathSpec = pathspec.PathSpec.from_lines("gitignore", config.effective_include)
