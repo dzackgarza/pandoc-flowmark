@@ -19,6 +19,12 @@ from flowmark.lint import (
     lint_text,
 )
 from flowmark.lint_authoring import tex_context_vocabulary
+from flowmark.lint_dependencies import (
+    collect_dependencies,
+    record_path,
+    record_path_glob,
+    record_tree,
+)
 from flowmark.lint_engine import LintRule
 
 
@@ -35,11 +41,13 @@ def _parser() -> argparse.ArgumentParser:
         prog="flowmark-lint",
         description="Lint Pandoc-flavoured Markdown with Flowmark's semantic parser.",
     )
+    parser.add_argument("files", nargs="*", help="Markdown files/directories, or '-' for stdin")
+    parser.add_argument("--format", choices=("text", "json"), default="text", dest="output_format")
     parser.add_argument(
-        "files", nargs="*", help="Markdown files/directories, or '-' for stdin"
-    )
-    parser.add_argument(
-        "--format", choices=("text", "json"), default="text", dest="output_format"
+        "--depfile",
+        type=Path,
+        metavar="JSON_FILE",
+        help="Write the lint input paths and filesystem searches as JSON",
     )
     parser.add_argument(
         "--fix",
@@ -119,10 +127,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--tex-vocabulary",
         action="store_true",
-        help=(
-            "Print the TeXstudio command index and the packages that the `tex` "
-            "context activates for every document, and exit"
-        ),
+        help=("Print the TeXstudio command index and the packages that the `tex` context activates for every document, and exit"),
     )
     return parser
 
@@ -132,16 +137,16 @@ def _resolve_files(arguments: list[str]) -> list[str]:
     ordinary = [value for value in arguments if value != "-"]
     if not ordinary:
         return stdin
-    needs_resolution = any(
-        Path(value).is_dir() or any(char in value for char in "*?[")
-        for value in ordinary
-    )
+    needs_resolution = any(record_path(Path(value)).is_dir() or any(char in value for char in "*?[") for value in ordinary)
     resolved = (
         [
             str(path)
-            for path in FileResolver(FileResolverConfig(tool_name="flowmark")).resolve(
-                ordinary
-            )
+            for path in FileResolver(
+                FileResolverConfig(tool_name="flowmark"),
+                observe_path=record_path,
+                observe_tree=record_tree,
+                observe_glob=record_path_glob,
+            ).resolve(ordinary)
         ]
         if needs_resolution
         else ordinary
@@ -149,9 +154,7 @@ def _resolve_files(arguments: list[str]) -> list[str]:
     return stdin + resolved
 
 
-def _rule_overrides(
-    values: list[str], parser: argparse.ArgumentParser
-) -> dict[str, str]:
+def _rule_overrides(values: list[str], parser: argparse.ArgumentParser) -> dict[str, str]:
     overrides: dict[str, str] = {}
     allowed = {level.value for level in RuleLevel}
     for value in values:
@@ -161,9 +164,7 @@ def _rule_overrides(
         rule = rule.strip()
         level = level.strip()
         if not rule or level not in allowed:
-            parser.error(
-                f"--rule requires a rule name and one of {', '.join(sorted(allowed))}"
-            )
+            parser.error(f"--rule requires a rule name and one of {', '.join(sorted(allowed))}")
         overrides[rule] = level
     return overrides
 
@@ -172,7 +173,7 @@ def _context(path: str | None, parser: argparse.ArgumentParser) -> dict[str, obj
     if path is None:
         return {}
     try:
-        value = json.loads(Path(path).read_text())
+        value = json.loads(record_path(Path(path)).read_text())
     except (OSError, json.JSONDecodeError) as error:
         parser.error(f"Could not read lint context {path!r}: {error}")
     if not isinstance(value, dict):
@@ -192,16 +193,8 @@ def _options(
     context.update(_context(args.context, parser))
     configured_plugins = config.plugins
     cli_plugins = tuple(args.plugin)
-    max_line_length = (
-        args.max_line_length
-        if args.max_line_length is not None
-        else config.max_line_length
-    )
-    discover_plugins = (
-        False
-        if args.no_discover_plugins
-        else (True if config.discover_plugins is None else config.discover_plugins)
-    )
+    max_line_length = args.max_line_length if args.max_line_length is not None else config.max_line_length
+    discover_plugins = False if args.no_discover_plugins else (True if config.discover_plugins is None else config.discover_plugins)
     return LintOptions(
         styles=frozenset(StyleRule(value) for value in args.style),
         max_line_length=max_line_length,
@@ -213,15 +206,11 @@ def _options(
 
 
 def _read(path: str) -> str:
-    return sys.stdin.read() if path == "-" else Path(path).read_text()
+    return sys.stdin.read() if path == "-" else record_path(Path(path)).read_text()
 
 
 def _text_line(path: str, diagnostic: dict[str, object]) -> str:
-    line = (
-        f"{path}:{diagnostic['line']}:{diagnostic['column']}: "
-        f"{diagnostic['severity']} {diagnostic['rule']}: {diagnostic['message']}"
-    )
-    # One indented `help:` line per suggested fix, as rustc prints them.
+    line = f"{path}:{diagnostic['line']}:{diagnostic['column']}: {diagnostic['severity']} {diagnostic['rule']}: {diagnostic['message']}"
     suggestions = cast(list[dict[str, str]], diagnostic.get("suggestions", []))
     return "".join([line, *(f"\n  help: {item['title']}" for item in suggestions)])
 
@@ -242,7 +231,7 @@ def _config_for(
         return LintConfig()
     if args.config is not None:
         config_path = Path(args.config)
-        if not config_path.is_file():
+        if not record_path(config_path).is_file():
             parser.error(f"Flowmark config does not exist: {args.config}")
         return _load(config_path, parser)
 
@@ -252,9 +241,7 @@ def _config_for(
     elif path not in {None, "-"}:
         assert path is not None
         candidate = Path(path).expanduser()
-        start = (
-            candidate.resolve().parent if candidate.is_file() else candidate.resolve()
-        )
+        start = candidate.resolve().parent if record_path(candidate).is_file() else candidate.resolve()
     else:
         start = Path.cwd()
     config_path = find_config_file(start)
@@ -269,9 +256,7 @@ def _rule_payload(rule: LintRule) -> dict[str, object]:
     }
 
 
-def _print_tex_vocabulary(
-    args: argparse.Namespace, parser: argparse.ArgumentParser
-) -> int:
+def _print_tex_vocabulary(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     source_path = cast(str | None, args.source_path)
     config = _config_for(None if source_path is None else "-", args, parser)
     tex = _options(args, config, parser).context.get("tex", {})
@@ -305,7 +290,18 @@ def _print_tex_vocabulary(
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.depfile is None:
+        return _run(args, parser)
+    with collect_dependencies() as dependencies:
+        status = _run(args, parser)
+        try:
+            dependencies.write(args.depfile)
+        except OSError as error:
+            parser.error(f"Could not write lint dependencies {args.depfile!r}: {error}")
+    return status
 
+
+def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if args.list_rules:
         config = _config_for(None, args, parser)
         options = _options(args, config, parser)
@@ -333,11 +329,7 @@ def main(argv: list[str] | None = None) -> int:
     for path in paths:
         config = _config_for(path, args, parser)
         options = _options(args, config, parser)
-        source_path = (
-            Path(args.source_path)
-            if path == "-" and args.source_path is not None
-            else (None if path == "-" else Path(path))
-        )
+        source_path = Path(args.source_path) if path == "-" and args.source_path is not None else (None if path == "-" else Path(path))
         text = _read(path)
         fixes = 0
         if args.fix:

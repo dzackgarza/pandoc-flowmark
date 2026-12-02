@@ -17,22 +17,19 @@ from pathlib import Path
 from typing import cast
 
 from flowmark.formats.options import ListSpacing
+from flowmark.lint_dependencies import record_path
 
 ConfigValue = int | bool | str | list[str]
 
 type TomlTable = dict[str, TomlTable | ConfigValue]
 
-# The keys a config file may set, by argparse destination, with the TOML type each
-# must hold.
 CONFIG_KEYS: dict[str, type[ConfigValue]] = {
-    # Formatting
     "width": int,
     "semantic": bool,
     "cleanups": bool,
     "smartquotes": bool,
     "ellipses": bool,
     "list_spacing": str,
-    # File discovery
     "extend_include": list,
     "exclude": list,
     "extend_exclude": list,
@@ -41,13 +38,10 @@ CONFIG_KEYS: dict[str, type[ConfigValue]] = {
     "force_exclude": bool,
 }
 
-# Tables that only group keys: their keys are read as top-level keys.
 _SECTIONS = ("formatting", "file-discovery")
 
-# The table read by flowmark-lint rather than the formatter.
 _LINT_TABLE = "lint"
 
-# Config file search order (first match wins within each directory level)
 _CONFIG_FILENAMES = [".flowmark.toml", "flowmark.toml", "pyproject.toml"]
 
 
@@ -65,7 +59,7 @@ def find_config_file(start_dir: Path) -> Path | None:
     for directory in [start, *start.parents]:
         for filename in _CONFIG_FILENAMES:
             candidate = directory / filename
-            if candidate.is_file() and _flowmark_table(candidate) is not None:
+            if record_path(candidate).is_file() and _flowmark_table(candidate) is not None:
                 return candidate
     return None
 
@@ -96,15 +90,9 @@ def load_config(config_path: Path) -> dict[str, ConfigValue]:
         if expected is None:
             raise ConfigError(f"{config_path}: unknown config key '{key}'")
         if isinstance(value, dict) or type(value) is not expected:
-            raise ConfigError(
-                f"{config_path}: config key '{key}' must be {expected.__name__}, "
-                f"not {type(value).__name__}"
-            )
+            raise ConfigError(f"{config_path}: config key '{key}' must be {expected.__name__}, not {type(value).__name__}")
         if dest == "list_spacing" and value not in ListSpacing:
-            raise ConfigError(
-                f"{config_path}: config key '{key}' must be one of "
-                f"{', '.join(ListSpacing)}, not '{value}'"
-            )
+            raise ConfigError(f"{config_path}: config key '{key}' must be one of {', '.join(ListSpacing)}, not '{value}'")
         config[dest] = value
     return config
 
@@ -140,10 +128,7 @@ def load_lint_config(config_path: Path) -> LintConfig:
     def typed[T](key: str, expected: type[T]) -> T | None:
         value = lint.get(key)
         if value is not None and not isinstance(value, expected):
-            raise ConfigError(
-                f"{config_path}: lint key '{key}' must be {expected.__name__}, "
-                f"not {type(value).__name__}"
-            )
+            raise ConfigError(f"{config_path}: lint key '{key}' must be {expected.__name__}, not {type(value).__name__}")
         return value
 
     unknown = set(lint) - {
@@ -157,9 +142,7 @@ def load_lint_config(config_path: Path) -> LintConfig:
         raise ConfigError(f"{config_path}: unknown lint key '{sorted(unknown)[0]}'")
     plugins = cast(list[object], typed("plugins", list) or [])
     if not all(isinstance(item, str) for item in plugins):
-        raise ConfigError(
-            f"{config_path}: lint key 'plugins' must be a list of strings"
-        )
+        raise ConfigError(f"{config_path}: lint key 'plugins' must be a list of strings")
     return LintConfig(
         rules=cast(dict[str, object], typed("rules", dict) or {}),
         plugins=tuple(cast(list[str], plugins)),
@@ -172,7 +155,7 @@ def load_lint_config(config_path: Path) -> LintConfig:
 def _flowmark_table(path: Path) -> TomlTable | None:
     """The Flowmark settings in `path`, or `None` for a pyproject.toml without them."""
     try:
-        table: TomlTable = tomllib.loads(path.read_text())
+        table: TomlTable = tomllib.loads(record_path(path).read_text())
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{path}: {e}") from e
     if path.name != "pyproject.toml":
