@@ -359,6 +359,26 @@ def test_bold_label_location_follows_lists_and_display_math() -> None:
     assert [finding[:2] for finding in bold_label_findings(source)] == [(8, 1), (10, 3)]
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("**Note.** Text.\n", (1, 1, 1, 10)),
+        (">\t**Note.** Text.\n", (1, 3, 1, 12)),
+        ("> **Note.\n> More.** Text.\n", (1, 3, 2, 10)),
+        ("  \r**Note.** Text.\n", (1, 4, 1, 13)),
+        ("**Note.**\r\n", (1, 1, 1, 10)),
+    ],
+)
+def test_bold_label_range_is_the_authored_strong_inline(source: str, expected: tuple[int, int, int, int]) -> None:
+    (finding,) = [diagnostic for diagnostic in lint_text(source) if diagnostic.rule == "structure/bold-label"]
+    assert (finding.line, finding.column, finding.end_line, finding.end_column) == expected
+
+
+def test_file_path_range_after_ignored_carriage_return() -> None:
+    (finding,) = [diagnostic for diagnostic in lint_text("\r`a.md`\n") if diagnostic.rule == "link/file-path"]
+    assert (finding.line, finding.column, finding.end_line, finding.end_column) == (1, 2, 1, 8)
+
+
 def test_bold_label_without_environment_name_lists_choices() -> None:
     (finding,) = bold_label_findings("**Why care** about this?\n\nText.\n\n**Why care**\n")
     assert "`::: {.theorem}`, `::: {.definition}` or `::: {.remark}`" in finding[2]
