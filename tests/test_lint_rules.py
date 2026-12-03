@@ -911,4 +911,4 @@ def test_sourcepos_locates_only_the_authored_construct(rule: str, source: str, e
     ],
 )
 def test_sourcepos_uses_pandoc_line_boundaries(rule: str, source: str, expected_lines: list[int]) -> None:
-    assert rule_lines(source, rule) == expected_lines
+    assert [diagnostic.line for diagnostic in lint_text(source) if diagnostic.rule == rule] == expected_lines
