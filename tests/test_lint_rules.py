@@ -899,4 +899,4 @@ def test_cited_ids_and_lookalikes_are_not_reference_format_errors(
     ],
 )
 def test_sourcepos_locates_only_the_authored_construct(rule: str, source: str, expected_lines: list[int]) -> None:
-    assert rule_lines(source, rule) == expected_lines
+    assert [d.line for d in lint_text(source) if d.rule == rule] == expected_lines

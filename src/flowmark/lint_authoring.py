@@ -1456,13 +1456,9 @@ def _source_analysis(context: RuleContext) -> dict[str, object]:
 
     lines = core.source_lines(context.text)
     frontmatter = core.source_frontmatter(lines)
-    frontmatter_lines: set[int] = set()
-    if frontmatter is not None:
-        last = frontmatter.closing.number if frontmatter.closing is not None else lines[-1].number
-        frontmatter_lines.update(range(frontmatter.opening.number, last + 1))
-    fences = core.source_fences(lines, frontmatter_lines)
-    protected = core.source_protected_map(context.text, lines, frontmatter, fences)
-    literal = core.source_literal_protected_map(context.text, frontmatter, fences)
+    fences = core.source_fences(context.text)
+    protected = core.source_protected_map(context.text, frontmatter)
+    literal = core.source_literal_protected_map(context.text, frontmatter)
     math = core.pandoc_math_regions(context.text)
     result: dict[str, object] = {
         "lines": lines,
