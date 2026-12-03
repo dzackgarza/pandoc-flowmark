@@ -431,6 +431,27 @@ def test_unnumbered_items_and_external_references_pass(source: str) -> None:
     assert manual_numbering(source) == []
 
 
+@pytest.mark.parametrize(
+    ("opening", "start_column", "end_column"),
+    [
+        ("Theorem [2.](#a)", 1, 12),
+        ("Theorem\\ 2.", 1, 12),
+        ("**Theorem** [2.](#a)", 1, 16),
+        ("**Theorem 2.", 1, 13),
+    ],
+)
+def test_manual_numbering_locates_the_declaration_before_its_reference(
+    opening: str, start_column: int, end_column: int
+) -> None:
+    suffix = "**" if opening == "**Theorem 2." else ""
+    source = opening + " Text mentions Theorem 2." + suffix + "\n"
+    declaration, reference = [diagnostic for diagnostic in lint_text(source) if diagnostic.rule == "numbering/manual"]
+    assert "is numbered by hand" in declaration.message
+    assert (declaration.line, declaration.column, declaration.end_line, declaration.end_column) == (1, start_column, 1, end_column)
+    assert "cites a hand-numbered item" in reference.message
+    assert reference.column == source.rindex("Theorem 2.") + 1
+
+
 def test_references_to_hand_numbers_in_the_document_are_errors() -> None:
     source = (
         "## 2 Groups\n\n"
