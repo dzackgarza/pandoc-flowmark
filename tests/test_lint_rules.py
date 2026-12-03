@@ -440,9 +440,7 @@ def test_unnumbered_items_and_external_references_pass(source: str) -> None:
         ("**Theorem 2.", 1, 13),
     ],
 )
-def test_manual_numbering_locates_the_declaration_before_its_reference(
-    opening: str, start_column: int, end_column: int
-) -> None:
+def test_manual_numbering_locates_the_declaration_before_its_reference(opening: str, start_column: int, end_column: int) -> None:
     suffix = "**" if opening == "**Theorem 2." else ""
     source = opening + " Text mentions Theorem 2." + suffix + "\n"
     declaration, reference = [diagnostic for diagnostic in lint_text(source) if diagnostic.rule == "numbering/manual"]

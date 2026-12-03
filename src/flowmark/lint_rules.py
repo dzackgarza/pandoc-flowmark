@@ -43,6 +43,7 @@ from flowmark.pandoc_lint import (
 )
 from flowmark.pandoc_reader import (
     LocatedNode,
+    SourceRange,
     located_source_nodes,
     pandoc_executable,
     source_position,
@@ -1246,9 +1247,9 @@ def _pandoc_resource_findings(
     return findings
 
 
-def _labelable_paragraphs(text: str) -> list[tuple[list[PandocJson], int, int, int | None]]:
-    """Paragraph inlines, paragraph bounds and the opening inline's end, if located."""
-    result: list[tuple[list[PandocJson], int, int, int | None]] = []
+def _labelable_paragraphs(text: str) -> list[tuple[list[PandocJson], int, int, list[PandocJson]]]:
+    """Paragraph inlines, paragraph bounds and original positioned inlines."""
+    result: list[tuple[list[PandocJson], int, int, list[PandocJson]]] = []
     starts = [line.start for line in _lines(text)] + [len(text)]
     for located, start, end in _located_spans(text):
         content = located.node.get("c")
@@ -1257,10 +1258,8 @@ def _labelable_paragraphs(text: str) -> list[tuple[list[PandocJson], int, int, i
         if not isinstance(content, list) or not content:
             continue
         position = source_position(content[0])
-        opening_end = None
         if position is not None:
             start = starts[position.start.line - 1] + position.start.column - 1
-            opening_end = starts[position.end.line - 1] + position.end.column - 1
         inlines: list[PandocJson] = []
         for inline in content:
             children = [inline]
@@ -1278,7 +1277,7 @@ def _labelable_paragraphs(text: str) -> list[tuple[list[PandocJson], int, int, i
                 else:
                     inlines.append(child)
         if inlines:
-            result.append((inlines, start, end, opening_end))
+            result.append((inlines, start, end, content))
     return result
 
 
@@ -1309,11 +1308,14 @@ def _bold_label_environment(label: str) -> str | None:
 
 def _bold_label_findings(text: str) -> list[RuleFinding]:
     findings: list[RuleFinding] = []
-    for inlines, start, _, end in _labelable_paragraphs(text):
+    starts = [line.start for line in _lines(text)] + [len(text)]
+    for inlines, start, _, raw_inlines in _labelable_paragraphs(text):
         label = _bold_label(inlines)
         if label is None:
             continue
-        assert end is not None, "Pandoc must locate the opening Strong inline of a sourced paragraph"
+        position = source_position(raw_inlines[0])
+        assert position is not None, "Pandoc must locate the opening Strong inline of a sourced paragraph"
+        end = starts[position.end.line - 1] + position.end.column - 1
         environment = _bold_label_environment(label)
         if environment is not None:
             fix = f"a theorem-like fenced div: `::: {{.{environment}}}`"
@@ -1356,6 +1358,40 @@ def _paragraph_numbered_label(inlines: list[PandocJson]) -> re.Match[str] | None
     return None
 
 
+def _located_prefix_end(inlines: list[PandocJson], count: int, starts: list[int]) -> int:
+    """End of the positioned inline containing a normalized visible-text prefix."""
+    prefix = ""
+
+    def visit(item: PandocJson, enclosing: SourceRange | None) -> SourceRange | None:
+        nonlocal prefix
+        if isinstance(item, list):
+            for child in item:
+                found = visit(child, enclosing)
+                if found is not None:
+                    return found
+            return None
+        if not isinstance(item, dict):
+            return None
+        plain = pandoc_plain(item)
+        if len(" ".join((prefix + plain).split())) < count:
+            prefix += plain
+            return None
+        position = source_position(item) or enclosing
+        kind = item.get("t")
+        content = item.get("c")
+        if isinstance(content, list) and kind not in {"Code", "Math", "RawInline"}:
+            children = content[1] if kind in {"Link", "Image", "Span", "Cite"} and len(content) >= 2 else content
+            found = visit(children, position)
+            if found is not None:
+                return found
+        assert position is not None, "Pandoc must locate the matched label inline"
+        return position
+
+    position = visit(inlines, None)
+    assert position is not None, "The matched label must have a source range"
+    return starts[position.end.line - 1] + position.end.column - 1
+
+
 def _manual_numbering_findings(
     text: str,
     protected: bytearray,
@@ -1388,14 +1424,14 @@ def _manual_numbering_findings(
             (_numbering_family(match.group("kind"), "section"), number),
         )
 
-    for inlines, paragraph_start, paragraph_end, _ in _labelable_paragraphs(text):
+    starts = [line.start for line in _lines(text)] + [len(text)]
+    for inlines, paragraph_start, _, raw_inlines in _labelable_paragraphs(text):
         match = _paragraph_numbered_label(inlines)
         if match is None:
             continue
         kind, number = match.group("kind"), match.group("number")
-        anchor = re.compile(re.escape(kind) + r"[*_]*\.?[\s*_]+" + re.escape(number) + r"\b")
-        located = anchor.search(text, paragraph_start, paragraph_end)
-        start, end = located.span() if located is not None else (paragraph_start, paragraph_end)
+        start = paragraph_start
+        end = _located_prefix_end(raw_inlines, match.end("number"), starts)
         environment = _bold_label_environment(kind) or "theorem"
         report(
             f'"{match.group(0)}" is numbered by hand. Delete "{number}" and write '
