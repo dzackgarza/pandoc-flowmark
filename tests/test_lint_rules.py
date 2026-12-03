@@ -881,3 +881,22 @@ def test_cited_ids_and_lookalikes_are_not_reference_format_errors(
     source: str,
 ) -> None:
     assert rule_lines(source, "link/reference-format") == []
+
+
+@pytest.mark.parametrize(
+    ("rule", "source", "expected_lines"),
+    [
+        ("code/missing-language", "    different\n\n~~~\nsame\n~~~\n", [3]),
+        ("heading/duplicate", "> ## Same\n\n## Same\n", [3]),
+        ("math/outside-math-mode", "`\\begin{align}`\n\nUse \\sum here.\n\n`\\end{align}`\n", [3]),
+        ("structure/bold-label", "- **Theorem.** List item.\n\n**Theorem.** Text.\n", [3]),
+        ("numbering/manual", "    Theorem 2. Literal\n\n**Theorem 2.** Text.\n", [3]),
+        ("structure/yaml-in-body", "    title: Literal\n\ntitle: Authored\n", [3]),
+        ("link/file-path", "[`a.md`](a.md)\n\n`a.md`\n", [3]),
+        ("link/reference-format", "[`thm:main`](#thm:main)\n\n`thm:main`\n", [3]),
+        ("link/reference-format", "[thm:main](#thm:main)\n\nthm:main\n", [3]),
+        ("code/missing-language", "> ~~~\n> code\n> ~~~\n", [1]),
+    ],
+)
+def test_sourcepos_locates_only_the_authored_construct(rule: str, source: str, expected_lines: list[int]) -> None:
+    assert rule_lines(source, rule) == expected_lines
