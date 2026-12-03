@@ -76,3 +76,10 @@ def test_cli_fix_refuses_stdin(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["--fix", "-"])
     assert "--fix rewrites files" in capsys.readouterr().err
+
+
+def test_fix_text_preserves_unicode_separator_before_sourced_edit() -> None:
+    source = "Para\u2028some\n\nLet $sin x = 0$.\n"
+    result = fix_text(source)
+    assert result.text == "Para\u2028some\n\nLet $\\sin x = 0$.\n"
+    assert [item.rule for item in result.applied] == ["math/bare-operator"]
