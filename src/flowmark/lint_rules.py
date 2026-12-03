@@ -1246,9 +1246,9 @@ def _pandoc_resource_findings(
     return findings
 
 
-def _labelable_paragraphs(text: str) -> list[tuple[list[PandocJson], int, int]]:
-    """Located paragraphs a fenced div can replace, excluding lists and notes."""
-    result: list[tuple[list[PandocJson], int, int]] = []
+def _labelable_paragraphs(text: str) -> list[tuple[list[PandocJson], int, int, int | None]]:
+    """Paragraph inlines, paragraph bounds and the opening inline's end, if located."""
+    result: list[tuple[list[PandocJson], int, int, int | None]] = []
     starts = [line.start for line in _lines(text)] + [len(text)]
     for located, start, end in _located_spans(text):
         content = located.node.get("c")
@@ -1257,8 +1257,10 @@ def _labelable_paragraphs(text: str) -> list[tuple[list[PandocJson], int, int]]:
         if not isinstance(content, list) or not content:
             continue
         position = source_position(content[0])
+        opening_end = None
         if position is not None:
             start = starts[position.start.line - 1] + position.start.column - 1
+            opening_end = starts[position.end.line - 1] + position.end.column - 1
         inlines: list[PandocJson] = []
         for inline in content:
             children = [inline]
@@ -1276,7 +1278,7 @@ def _labelable_paragraphs(text: str) -> list[tuple[list[PandocJson], int, int]]:
                 else:
                     inlines.append(child)
         if inlines:
-            result.append((inlines, start, end))
+            result.append((inlines, start, end, opening_end))
     return result
 
 
@@ -1307,12 +1309,11 @@ def _bold_label_environment(label: str) -> str | None:
 
 def _bold_label_findings(text: str) -> list[RuleFinding]:
     findings: list[RuleFinding] = []
-    strong_ends = {start: end for node, start, end in _pandoc_source_spans(text) if node.get("t") == "Strong"}
-    for inlines, start, paragraph_end in _labelable_paragraphs(text):
+    for inlines, start, _, end in _labelable_paragraphs(text):
         label = _bold_label(inlines)
         if label is None:
             continue
-        end = strong_ends.get(start, paragraph_end)
+        assert end is not None, "Pandoc must locate the opening Strong inline of a sourced paragraph"
         environment = _bold_label_environment(label)
         if environment is not None:
             fix = f"a theorem-like fenced div: `::: {{.{environment}}}`"
@@ -1387,7 +1388,7 @@ def _manual_numbering_findings(
             (_numbering_family(match.group("kind"), "section"), number),
         )
 
-    for inlines, paragraph_start, paragraph_end in _labelable_paragraphs(text):
+    for inlines, paragraph_start, paragraph_end, _ in _labelable_paragraphs(text):
         match = _paragraph_numbered_label(inlines)
         if match is None:
             continue
@@ -1455,7 +1456,7 @@ def _manual_numbering_findings(
 def _yaml_in_body_findings(text: str) -> list[RuleFinding]:
     """Body paragraphs that open with a YAML key: metadata outside the front matter."""
     findings: list[RuleFinding] = []
-    for inlines, start, paragraph_end in _labelable_paragraphs(text):
+    for inlines, start, paragraph_end, _ in _labelable_paragraphs(text):
         first = inlines[0]
         if not isinstance(first, dict) or first.get("t") != "Str":
             continue

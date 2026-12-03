@@ -146,7 +146,9 @@ def _settle_ranges(value: PandocJson, lines: list[str]) -> None:
     Rewrite each range in one walk of the tree:
 
     - Columns become character columns, so a column minus one is an offset into its
-      line. Pandoc counts a tab as advancing to the next tab stop.
+      line. Pandoc expands tabs and discards carriage returns. A nonempty range
+      starts after any discarded carriage returns at its opening boundary and
+      ends before any at its closing boundary.
     - A range that runs past the end of the text ends at the end of the text.
     - A block range that ends at the end of a line's text ends at the start of the
       next line, as Pandoc writes every block that ends before a line break it has
@@ -156,10 +158,16 @@ def _settle_ranges(value: PandocJson, lines: list[str]) -> None:
     if position is not None and isinstance(value, dict):
         start, end = position.start, position.end
         start, end = character_point(start, lines), character_point(end, lines)
+        if start != end and start.line <= len(lines):
+            line = lines[start.line - 1]
+            column = start.column
+            while column <= len(line) and line[column - 1] == "\r":
+                column += 1
+            start = SourcePoint(start.line, column)
         eof = (len(lines), len(lines[-1]) + 1)
         if (start.line, start.column) <= eof < (end.line, end.column):
             end = SourcePoint(*eof)
-        if value.get("t") == "Div" and end.column > 1 and end.line <= len(lines) and end.column == len(lines[end.line - 1]) + 1:
+        if value.get("t") == "Div" and end.column > 1 and end.line <= len(lines) and end.column == len(lines[end.line - 1].rstrip("\r")) + 1:
             end = SourcePoint(end.line + 1, 1)
         if SourceRange(start, end) != position:
             content = cast(list[PandocJson], value["c"])
@@ -186,15 +194,15 @@ def _character_column(line: str, column: int) -> int:
             return index + 1
         if char == "\t":
             expanded += _TAB_STOP - (expanded - 1) % _TAB_STOP
-        else:
+        elif char != "\r":
             expanded += 1
     return len(line) + 1 + max(0, column - expanded)
 
 
 def character_point(point: SourcePoint, lines: list[str]) -> SourcePoint:
-    """`point` with Pandoc's tab-expanded column as a character column."""
+    """Map Pandoc's column to the first corresponding source boundary."""
     line = lines[point.line - 1] if point.line <= len(lines) else ""
-    if "\t" not in line:
+    if "\t" not in line and "\r" not in line:
         return point
     return SourcePoint(point.line, _character_column(line, point.column))
 
