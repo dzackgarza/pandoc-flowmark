@@ -21,7 +21,6 @@ from bisect import bisect_right
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from itertools import accumulate
 from pathlib import Path, PurePosixPath
 from typing import cast
 from urllib.parse import unquote, urlsplit
@@ -373,23 +372,24 @@ _THEOREM_ENVIRONMENTS = frozenset(
 
 
 def _lines(text: str) -> list[_Line]:
-    raw_lines = text.splitlines(keepends=True)
-    if not raw_lines:
-        return [_Line(1, 0, 0, 0, "")]
+    raw_lines = text.split("\n")
+    if text.endswith("\n"):
+        raw_lines.pop()
     result: list[_Line] = []
     offset = 0
     for number, raw in enumerate(raw_lines, 1):
-        visible = raw.rstrip("\r\n")
+        visible = raw.rstrip("\r")
+        raw_end = offset + len(raw) + int(offset + len(raw) < len(text))
         result.append(
             _Line(
                 number=number,
                 start=offset,
                 end=offset + len(visible),
-                raw_end=offset + len(raw),
+                raw_end=raw_end,
                 text=visible,
             )
         )
-        offset += len(raw)
+        offset = raw_end
     return result
 
 
@@ -506,7 +506,7 @@ def _build_literal_protected_map(text: str, frontmatter: _Frontmatter | None) ->
 
 
 def _located_spans(text: str) -> list[tuple[LocatedNode, int, int]]:
-    starts = [0, *accumulate(len(line) for line in text.splitlines(keepends=True))]
+    starts = [line.start for line in _lines(text)] + [len(text)]
     return [
         (
             located,
@@ -1249,7 +1249,7 @@ def _pandoc_resource_findings(
 def _labelable_paragraphs(text: str) -> list[tuple[list[PandocJson], int, int]]:
     """Located paragraphs a fenced div can replace, excluding lists and notes."""
     result: list[tuple[list[PandocJson], int, int]] = []
-    starts = [0, *accumulate(len(line) for line in text.splitlines(keepends=True))]
+    starts = [line.start for line in _lines(text)] + [len(text)]
     for located, start, end in _located_spans(text):
         content = located.node.get("c")
         if located.node.get("t") != "Para" or any(kind not in {"Div", "BlockQuote"} for kind in located.ancestors):
