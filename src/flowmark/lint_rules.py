@@ -1604,10 +1604,11 @@ def _reference_format_findings(text: str, protected: bytearray) -> list[RuleFind
             end = run[-1][2]
             for value, first, last in run:
                 next_offset = offset + len(value)
+                authored = [index for index in range(first, last) if text[index] != "\r"]
                 if offset <= match.start() < next_offset:
-                    start = first + match.start() - offset if len(value) == last - first else first
+                    start = authored[match.start() - offset] if len(value) == len(authored) else first
                 if offset < match.end() <= next_offset:
-                    end = first + match.end() - offset if len(value) == last - first else last
+                    end = authored[match.end() - offset - 1] + 1 if len(value) == len(authored) else last
                     break
                 offset = next_offset
             if not _overlaps(protected, start, end):
@@ -1622,7 +1623,7 @@ def _reference_format_findings(text: str, protected: bytearray) -> list[RuleFind
             flush()
             continue
         if kind == "Str" and isinstance(content, str):
-            if run and (run[-1][2] != start or previous_ancestors != located.ancestors):
+            if run and (run[-1][2] > start or text[run[-1][2] : start].strip("\r") or previous_ancestors != located.ancestors):
                 flush()
             run.append((content, start, end))
             previous_ancestors = located.ancestors
