@@ -421,6 +421,8 @@ def _fence_from_span(lines: list[_Line], starts: list[int], start: int, end: int
     info = match.group("info").strip()
     if marker[0] == "`" and "`" in info:
         return None
+    if last > first and not lines[last].text[: end - lines[last].start].strip(" \t>"):
+        last -= 1
     while last > first and not lines[last].text.strip(" \t>"):
         last -= 1
     if (
@@ -1144,7 +1146,7 @@ def _fenced_divs(text: str) -> list[tuple[list[tuple[str, str]], int, int, int]]
             continue
         line_end = text.find("\n", start, end)
         opener_end = end if line_end < 0 else line_end
-        if _DIV_FENCE_OPEN.fullmatch(text[start:opener_end].rstrip("\r")):
+        if _DIV_FENCE_OPEN.fullmatch(text[start:opener_end].replace("\r", "")):
             result.append((attr[2], start, opener_end, end))
     return result
 

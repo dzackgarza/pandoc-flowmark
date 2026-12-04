@@ -954,18 +954,18 @@ def test_sourcepos_uses_pandoc_line_boundaries(rule: str, source: str, expected_
 
 
 @pytest.mark.parametrize(
-    'source',
+    "source",
     [
-        '> ~~~\n> code\n> ~~~\n> after\n',
-        '> > ~~~\n> > code\n> > ~~~\n> > after\n',
+        "> ~~~\n> code\n> ~~~\n> after\n",
+        "> > ~~~\n> > code\n> > ~~~\n> > after\n",
     ],
 )
 def test_positioned_fence_before_quoted_prose(source: str) -> None:
-    (finding,) = [d for d in lint_text(source) if d.rule == 'code/missing-language']
-    assert (finding.line, finding.column) == (1, source.index('~~~') + 1)
+    (finding,) = [d for d in lint_text(source) if d.rule == "code/missing-language"]
+    assert (finding.line, finding.column) == (1, source.index("~~~") + 1)
 
 
 def test_positioned_div_with_ignored_carriage_return() -> None:
-    source = '::: {.outer}\n\n:::\r {.inner}\n## H\n:::\n:::\n'
-    (finding,) = [d for d in lint_text(source) if d.rule == 'structure/nested-fenced-div']
+    source = "::: {.outer}\n\n:::\r {.inner}\n## H\n:::\n:::\n"
+    (finding,) = [d for d in lint_text(source) if d.rule == "structure/nested-fenced-div"]
     assert (finding.line, finding.column) == (3, 1)
