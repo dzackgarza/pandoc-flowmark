@@ -969,3 +969,20 @@ def test_positioned_div_with_ignored_carriage_return() -> None:
     source = "::: {.outer}\n\n:::\r {.inner}\n## H\n:::\n:::\n"
     (finding,) = [d for d in lint_text(source) if d.rule == "structure/nested-fenced-div"]
     assert (finding.line, finding.column) == (3, 1)
+
+
+@pytest.mark.parametrize(
+    ("source", "rule", "positions"),
+    [
+        ("~\r~~\ncode\n~\r~~\n", "code/missing-language", [(1, 1)]),
+        ("~~~\ncode\n~\r~~\n", "code/missing-language", [(1, 1)]),
+        ("~~~{=tex}\n$\\sum_i x_i$\n~~~\n", "math/outside-math-mode", []),
+        (
+            'Theorem 2. X\n\nSee [Theorem 2](<Theorem 2> "Theorem 2") and Theorem 2.\n',
+            "numbering/manual",
+            [(1, 1), (3, 6), (3, 45)],
+        ),
+    ],
+)
+def test_positioned_construct_syntax_and_metadata(source: str, rule: str, positions: list[tuple[int, int]]) -> None:
+    assert [(d.line, d.column) for d in lint_text(source) if d.rule == rule] == positions
