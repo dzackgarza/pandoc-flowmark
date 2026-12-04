@@ -951,3 +951,21 @@ def test_sourcepos_locates_only_the_authored_construct(rule: str, source: str, e
 )
 def test_sourcepos_uses_pandoc_line_boundaries(rule: str, source: str, expected_lines: list[int]) -> None:
     assert [diagnostic.line for diagnostic in lint_text(source) if diagnostic.rule == rule] == expected_lines
+
+
+@pytest.mark.parametrize(
+    'source',
+    [
+        '> ~~~\n> code\n> ~~~\n> after\n',
+        '> > ~~~\n> > code\n> > ~~~\n> > after\n',
+    ],
+)
+def test_positioned_fence_before_quoted_prose(source: str) -> None:
+    (finding,) = [d for d in lint_text(source) if d.rule == 'code/missing-language']
+    assert (finding.line, finding.column) == (1, source.index('~~~') + 1)
+
+
+def test_positioned_div_with_ignored_carriage_return() -> None:
+    source = '::: {.outer}\n\n:::\r {.inner}\n## H\n:::\n:::\n'
+    (finding,) = [d for d in lint_text(source) if d.rule == 'structure/nested-fenced-div']
+    assert (finding.line, finding.column) == (3, 1)
