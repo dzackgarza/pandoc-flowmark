@@ -359,6 +359,26 @@ def test_bold_label_location_follows_lists_and_display_math() -> None:
     assert [finding[:2] for finding in bold_label_findings(source)] == [(8, 1), (10, 3)]
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("**Note.** Text.\n", (1, 1, 1, 10)),
+        (">\t**Note.** Text.\n", (1, 3, 1, 12)),
+        ("> **Note.\n> More.** Text.\n", (1, 3, 2, 10)),
+        ("  \r**Note.** Text.\n", (1, 4, 1, 13)),
+        ("**Note.**\r\n", (1, 1, 1, 10)),
+    ],
+)
+def test_bold_label_range_is_the_authored_strong_inline(source: str, expected: tuple[int, int, int, int]) -> None:
+    (finding,) = [diagnostic for diagnostic in lint_text(source) if diagnostic.rule == "structure/bold-label"]
+    assert (finding.line, finding.column, finding.end_line, finding.end_column) == expected
+
+
+def test_file_path_range_after_ignored_carriage_return() -> None:
+    (finding,) = [diagnostic for diagnostic in lint_text("\r`a.md`\n") if diagnostic.rule == "link/file-path"]
+    assert (finding.line, finding.column, finding.end_line, finding.end_column) == (1, 2, 1, 8)
+
+
 def test_bold_label_without_environment_name_lists_choices() -> None:
     (finding,) = bold_label_findings("**Why care** about this?\n\nText.\n\n**Why care**\n")
     assert "`::: {.theorem}`, `::: {.definition}` or `::: {.remark}`" in finding[2]
@@ -409,6 +429,25 @@ def test_hand_numbered_items_are_errors(source: str) -> None:
 )
 def test_unnumbered_items_and_external_references_pass(source: str) -> None:
     assert manual_numbering(source) == []
+
+
+@pytest.mark.parametrize(
+    ("opening", "start_column", "end_column"),
+    [
+        ("Theorem [2.](#a)", 1, 12),
+        ("Theorem\\ 2.", 1, 12),
+        ("**Theorem** [2.](#a)", 1, 16),
+        ("**Theorem 2.", 1, 13),
+    ],
+)
+def test_manual_numbering_locates_the_declaration_before_its_reference(opening: str, start_column: int, end_column: int) -> None:
+    suffix = "**" if opening == "**Theorem 2." else ""
+    source = opening + " Text mentions Theorem 2." + suffix + "\n"
+    declaration, reference = [diagnostic for diagnostic in lint_text(source) if diagnostic.rule == "numbering/manual"]
+    assert "is numbered by hand" in declaration.message
+    assert (declaration.line, declaration.column, declaration.end_line, declaration.end_column) == (1, start_column, 1, end_column)
+    assert "cites a hand-numbered item" in reference.message
+    assert reference.column == source.rindex("Theorem 2.") + 1
 
 
 def test_references_to_hand_numbers_in_the_document_are_errors() -> None:
@@ -881,3 +920,76 @@ def test_cited_ids_and_lookalikes_are_not_reference_format_errors(
     source: str,
 ) -> None:
     assert rule_lines(source, "link/reference-format") == []
+
+
+@pytest.mark.parametrize(
+    ("rule", "source", "expected_lines"),
+    [
+        ("code/missing-language", "    different\n\n~~~\nsame\n~~~\n", [3]),
+        ("heading/duplicate", "> ## Same\n\n## Same\n", [3]),
+        ("math/outside-math-mode", "`\\begin{align}`\n\nUse \\sum here.\n\n`\\end{align}`\n", [3]),
+        ("structure/bold-label", "- **Theorem.** List item.\n\n**Theorem.** Text.\n", [3]),
+        ("numbering/manual", "    Theorem 2. Literal\n\n**Theorem 2.** Text.\n", [3]),
+        ("structure/yaml-in-body", "    title: Literal\n\ntitle: Authored\n", [3]),
+        ("link/file-path", "[`a.md`](a.md)\n\n`a.md`\n", [3]),
+        ("link/reference-format", "[`thm:main`](#thm:main)\n\n`thm:main`\n", [3]),
+        ("link/reference-format", "[thm:main](#thm:main)\n\nthm:main\n", [3]),
+        ("code/missing-language", "> ~~~\n> code\n> ~~~\n", [1]),
+    ],
+)
+def test_sourcepos_locates_only_the_authored_construct(rule: str, source: str, expected_lines: list[int]) -> None:
+    assert [d.line for d in lint_text(source) if d.rule == rule] == expected_lines
+
+
+@pytest.mark.parametrize(
+    ("rule", "source", "expected_lines"),
+    [
+        ("link/file-path", "Para\u2028some\n\n`a.md`\n", [3]),
+        ("code/missing-language", "Para\u2028some\n\n~~~\ncode\n~~~\n", [3]),
+        ("heading/duplicate", "Para\u2028some\n\n## H\n\n## H\n", [5]),
+    ],
+)
+def test_sourcepos_uses_pandoc_line_boundaries(rule: str, source: str, expected_lines: list[int]) -> None:
+    assert [diagnostic.line for diagnostic in lint_text(source) if diagnostic.rule == rule] == expected_lines
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "> ~~~\n> code\n> ~~~\n> after\n",
+        "> > ~~~\n> > code\n> > ~~~\n> > after\n",
+    ],
+)
+def test_positioned_fence_before_quoted_prose(source: str) -> None:
+    (finding,) = [d for d in lint_text(source) if d.rule == "code/missing-language"]
+    assert (finding.line, finding.column) == (1, source.index("~~~") + 1)
+
+
+def test_positioned_div_with_ignored_carriage_return() -> None:
+    source = "::: {.outer}\n\n:::\r {.inner}\n## H\n:::\n:::\n"
+    (finding,) = [d for d in lint_text(source) if d.rule == "structure/nested-fenced-div"]
+    assert (finding.line, finding.column) == (3, 1)
+
+
+@pytest.mark.parametrize(
+    ("source", "rule", "positions"),
+    [
+        ("~\r~~\ncode\n~\r~~\n", "code/missing-language", [(1, 1)]),
+        ("~~~\ncode\n~\r~~\n", "code/missing-language", [(1, 1)]),
+        ("~~~{=tex}\n$\\sum_i x_i$\n~~~\n", "math/outside-math-mode", []),
+        (
+            'Theorem 2. X\n\nSee [Theorem 2](<Theorem 2> "Theorem 2") and Theorem 2.\n',
+            "numbering/manual",
+            [(1, 1), (3, 6), (3, 46)],
+        ),
+    ],
+)
+def test_positioned_construct_syntax_and_metadata(source: str, rule: str, positions: list[tuple[int, int]]) -> None:
+    assert [(d.line, d.column) for d in lint_text(source) if d.rule == rule] == positions
+
+
+@pytest.mark.parametrize("identifier", ["thm:main", "thm\r:main", "thm:\rmain", "thm:ma\rin"])
+def test_reference_format_ignores_carriage_returns_with_exact_span(identifier: str) -> None:
+    source = f"See {identifier}.\n"
+    (finding,) = [d for d in lint_text(source) if d.rule == "link/reference-format"]
+    assert (finding.line, finding.column, finding.end_line, finding.end_column) == (1, 5, 1, source.index(".") + 1)

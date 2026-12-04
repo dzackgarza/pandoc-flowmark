@@ -18,9 +18,7 @@ def test_fix_text_applies_every_machine_applicable_fix() -> None:
         discover_plugins=False,
     )
     result = fix_text(source, options)
-    assert result.text == (
-        "- one\n- two\n- three\n\nLet $\\sin x = \\cos y$. See <https://x.org>.\n"
-    )
+    assert result.text == ("- one\n- two\n- three\n\nLet $\\sin x = \\cos y$. See <https://x.org>.\n")
     assert sorted(item.rule for item in result.applied) == [
         "math/bare-operator",
         "math/bare-operator",
@@ -62,10 +60,7 @@ def test_cli_fix_rewrites_the_file_and_reports_what_is_left(
 ) -> None:
     document = tmp_path / "note.md"
     document.write_text("Let $sin x = 0$ and $\\fdt$.\n")
-    assert (
-        main(["--fix", "--format", "json", "--exit-zero", "--no-config", str(document)])
-        == 0
-    )
+    assert main(["--fix", "--format", "json", "--exit-zero", "--no-config", str(document)]) == 0
     assert document.read_text() == "Let $\\sin x = 0$ and $\\fdt$.\n"
     result = json.loads(capsys.readouterr().out)["files"][0]
     assert result["fixes"] == 1
@@ -76,3 +71,10 @@ def test_cli_fix_refuses_stdin(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["--fix", "-"])
     assert "--fix rewrites files" in capsys.readouterr().err
+
+
+def test_fix_text_preserves_unicode_separator_before_sourced_edit() -> None:
+    source = "Para\u2028some\n\nLet $sin x = 0$.\n"
+    result = fix_text(source)
+    assert result.text == "Para\u2028some\n\nLet $\\sin x = 0$.\n"
+    assert [item.rule for item in result.applied] == ["math/bare-operator"]
