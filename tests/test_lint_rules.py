@@ -986,3 +986,10 @@ def test_positioned_div_with_ignored_carriage_return() -> None:
 )
 def test_positioned_construct_syntax_and_metadata(source: str, rule: str, positions: list[tuple[int, int]]) -> None:
     assert [(d.line, d.column) for d in lint_text(source) if d.rule == rule] == positions
+
+
+@pytest.mark.parametrize("identifier", ["thm:main", "thm\r:main", "thm:\rmain", "thm:ma\rin"])
+def test_reference_format_ignores_carriage_returns_with_exact_span(identifier: str) -> None:
+    source = f"See {identifier}.\n"
+    (finding,) = [d for d in lint_text(source) if d.rule == "link/reference-format"]
+    assert (finding.line, finding.column, finding.end_line, finding.end_column) == (1, 5, 1, source.index(".") + 1)
