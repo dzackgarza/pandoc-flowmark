@@ -980,7 +980,7 @@ def test_positioned_div_with_ignored_carriage_return() -> None:
         (
             'Theorem 2. X\n\nSee [Theorem 2](<Theorem 2> "Theorem 2") and Theorem 2.\n',
             "numbering/manual",
-            [(1, 1), (3, 6), (3, 45)],
+            [(1, 1), (3, 6), (3, 46)],
         ),
     ],
 )

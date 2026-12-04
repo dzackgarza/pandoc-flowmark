@@ -414,22 +414,22 @@ def _fence_from_span(lines: list[_Line], starts: list[int], start: int, end: int
     last = bisect_right(starts, end - 1) - 1
     line = lines[first]
     opening = _Line(line.number, start, line.end, line.raw_end, line.text[start - line.start :])
-    match = _FENCE_OPEN.fullmatch(opening.text)
+    match = _FENCE_OPEN.fullmatch(opening.text.replace("\r", ""))
     if match is None:
         return None
     marker = match.group("marker")
     info = match.group("info").strip()
     if marker[0] == "`" and "`" in info:
         return None
-    if last > first and not lines[last].text[: end - lines[last].start].strip(" \t>"):
+    closing_text = lines[last].text[: end - lines[last].start].replace("\r", "")
+    while last > first and not closing_text.strip(" \t>"):
         last -= 1
-    while last > first and not lines[last].text.strip(" \t>"):
-        last -= 1
+        closing_text = lines[last].text.replace("\r", "")
     if (
         last <= first
         or re.fullmatch(
             rf"{re.escape(marker[0])}{{{len(marker)},}}[ \t]*",
-            lines[last].text.lstrip(" \t>"),
+            closing_text.lstrip(" \t>"),
         )
         is None
     ):
@@ -463,7 +463,7 @@ def _build_protected_map(text: str, frontmatter: _Frontmatter | None) -> bytearr
         _mark(protected, frontmatter.opening.start, frontmatter.closing.raw_end)
 
     for node, start, end in _pandoc_source_spans(text):
-        if node.get("t") in {"Math", "CodeBlock"} or _is_literal_inline(node) or _is_raw_tex_environment(node):
+        if node.get("t") in {"Math", "CodeBlock"} or _is_literal_inline(node) or _is_structural_raw_tex(node):
             _mark(protected, start, end)
         elif node.get("t") == "Div":
             line_end = text.find("\n", start, end)
@@ -525,7 +525,7 @@ def _pandoc_source_spans(text: str) -> list[tuple[dict[str, PandocJson], int, in
     return [(located.node, start, end) for located, start, end in _located_spans(text)]
 
 
-def _is_raw_tex_environment(node: dict[str, PandocJson]) -> bool:
+def _is_structural_raw_tex(node: dict[str, PandocJson]) -> bool:
     content = node.get("c")
     return (
         node.get("t") in {"RawBlock", "RawInline"}
@@ -533,7 +533,7 @@ def _is_raw_tex_environment(node: dict[str, PandocJson]) -> bool:
         and len(content) == 2
         and content[0] in ("tex", "latex")
         and isinstance(content[1], str)
-        and content[1].lstrip().startswith("\\begin{")
+        and (node.get("t") == "RawBlock" or content[1].lstrip().startswith("\\begin{"))
     )
 
 
@@ -1467,11 +1467,24 @@ def _manual_numbering_findings(
             )
 
     declarations = [(finding.start, finding.end) for finding in findings]
+    reference_protected = bytearray(protected)
+    for node, start, end in _pandoc_source_spans(text):
+        content = node.get("c")
+        if node.get("t") not in {"Link", "Image"} or not isinstance(content, list) or len(content) != 3 or not isinstance(content[1], list):
+            continue
+        positions = [position for inline in content[1] if (position := source_position(inline)) is not None]
+        if positions:
+            first = positions[0].start
+            last = positions[-1].end
+            _mark(reference_protected, start, starts[first.line - 1] + first.column - 1)
+            _mark(reference_protected, starts[last.line - 1] + last.column - 1, end)
+        elif not content[1]:
+            _mark(reference_protected, start, end)
     for match in _NUMBERED_REFERENCE.finditer(text):
         family = _numbering_family(match.group("kind"), "section")
         if (
             (family, match.group("number")) not in declared
-            or _overlaps(protected, match.start(), match.end())
+            or _overlaps(reference_protected, match.start(), match.end())
             or any(start <= match.start() < end for start, end in declarations)
             or _inside_citation(text, match.start())
             or _EXTERNAL_SOURCE.match(text, match.end()) is not None
