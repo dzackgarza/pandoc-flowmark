@@ -887,3 +887,9 @@ def test_wikilinks_without_host_context_report_nothing() -> None:
         source_path=Path("/w/c/doc.md"),
     )
     assert [d.rule for d in diagnostics if d.rule.startswith("link/")] == []
+
+
+def test_macro_declaration_in_indented_code_is_literal() -> None:
+    source = "    \\newcommand{\\LiteralMacroWitness}{x}\n\n\\newcommand{\\AuthoredMacroWitness}{y}\n\nUse $\\LiteralMacroWitness + \\AuthoredMacroWitness$.\n"
+    unknown = [item.data for item in lint_text(source) if item.rule == "tex/unknown-command"]
+    assert unknown == [{"command": "\\LiteralMacroWitness", "kind": "unknown"}]

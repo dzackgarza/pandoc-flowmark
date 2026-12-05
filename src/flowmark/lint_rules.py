@@ -17,15 +17,14 @@ from __future__ import annotations
 import mimetypes
 import re
 import unicodedata
+from bisect import bisect_right
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from itertools import accumulate
 from pathlib import Path, PurePosixPath
 from typing import cast
 from urllib.parse import unquote, urlsplit
 
-from flowmark.linewrapping.atomic_patterns import INLINE_MATH
 from flowmark.lint_dependencies import record_path
 from flowmark.lint_engine import (
     LintRule,
@@ -42,7 +41,13 @@ from flowmark.pandoc_lint import (
     parse_pandoc_for_lint,
     walk_pandoc,
 )
-from flowmark.pandoc_reader import located_source_nodes, pandoc_executable
+from flowmark.pandoc_reader import (
+    LocatedNode,
+    SourceRange,
+    located_source_nodes,
+    pandoc_executable,
+    source_position,
+)
 from flowmark.pandoc_source import dropped_pipe_table_cells
 
 
@@ -76,29 +81,14 @@ class _Fence:
 
 
 @dataclass(frozen=True)
-class _Heading:
-    line: _Line
-    level: int
-    text: str
-    start: int
-    end: int
-    explicit_id: str | None
-
-
-@dataclass(frozen=True)
 class _Frontmatter:
     opening: _Line
     closing: _Line | None
     body: tuple[_Line, ...]
 
 
-_ATX_HEADING = re.compile(r"^(?P<indent> {0,3})(?P<marks>#+)(?:[ \t]+|$)(?P<body>.*)$")
-_SETEXT_UNDERLINE = re.compile(r"^ {0,3}(?P<marks>=+|-+)[ \t]*$")
-_ATTR_ID = re.compile(r"(?:^|\s)#(?P<id>[A-Za-z][A-Za-z0-9_.:-]*)")
 _FENCE_OPEN = re.compile(r"^(?P<indent> {0,3})(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
 _DIV_FENCE_OPEN = re.compile(r"^(?P<indent> {0,3})(?P<marker>:{3,})(?P<info>[ \t]*[^\s:].*)$")
-_LATEX_BEGIN = re.compile(r"\\begin\{(?P<name>[A-Za-z*]+)\}")
-_LATEX_END_TEMPLATE = r"\\end\{%s\}"
 _TIKZ_ENVIRONMENT = re.compile(r"\\begin\{(?P<name>tikzcd|tikzpicture)\}")
 _DISPLAY_COMPLEX_TEX = re.compile(
     r"(?:&|\\\\|\\begin\{|\\(?:tag|label|notag|nonumber)\b|"
@@ -383,23 +373,24 @@ _THEOREM_ENVIRONMENTS = frozenset(
 
 
 def _lines(text: str) -> list[_Line]:
-    raw_lines = text.splitlines(keepends=True)
-    if not raw_lines:
-        return [_Line(1, 0, 0, 0, "")]
+    raw_lines = text.split("\n")
+    if text.endswith("\n"):
+        raw_lines.pop()
     result: list[_Line] = []
     offset = 0
     for number, raw in enumerate(raw_lines, 1):
-        visible = raw.rstrip("\r\n")
+        visible = raw.rstrip("\r")
+        raw_end = offset + len(raw) + int(offset + len(raw) < len(text))
         result.append(
             _Line(
                 number=number,
                 start=offset,
                 end=offset + len(visible),
-                raw_end=offset + len(raw),
+                raw_end=raw_end,
                 text=visible,
             )
         )
-        offset += len(raw)
+        offset = raw_end
     return result
 
 
@@ -417,39 +408,43 @@ def _frontmatter(lines: list[_Line]) -> _Frontmatter | None:
     return _Frontmatter(lines[start], None, tuple(body))
 
 
-def _fences(lines: list[_Line], protected_line_numbers: set[int]) -> list[_Fence]:
-    result: list[_Fence] = []
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        if line.number in protected_line_numbers:
-            index += 1
-            continue
-        match = _FENCE_OPEN.match(line.text)
-        if match is None:
-            index += 1
-            continue
-        marker = match.group("marker")
+def _fence_from_span(lines: list[_Line], starts: list[int], start: int, end: int) -> _Fence | None:
+    """Read only the delimiters of a source-positioned block."""
+    first = bisect_right(starts, start) - 1
+    last = bisect_right(starts, end - 1) - 1
+    line = lines[first]
+    opening = _Line(line.number, start, line.end, line.raw_end, line.text[start - line.start :])
+    match = _FENCE_OPEN.fullmatch(opening.text.replace("\r", ""))
+    if match is None:
+        return None
+    marker = match.group("marker")
+    info = match.group("info").strip()
+    if marker[0] == "`" and "`" in info:
+        return None
+    closing_text = lines[last].text[: end - lines[last].start].replace("\r", "")
+    while last > first and not closing_text.strip(" \t>"):
+        last -= 1
+        closing_text = lines[last].text.replace("\r", "")
+    if (
+        last <= first
+        or re.fullmatch(
+            rf"{re.escape(marker[0])}{{{len(marker)},}}[ \t]*",
+            closing_text.lstrip(" \t>"),
+        )
+        is None
+    ):
+        return None
+    return _Fence(opening, lines[last], marker, info, tuple(lines[first + 1 : last]))
 
-        if marker[0] == "`" and "`" in match.group("info"):
-            index += 1
-            continue
-        content: list[_Line] = []
-        closing: _Line | None = None
-        probe = index + 1
-        while probe < len(lines):
-            candidate = lines[probe]
-            stripped = candidate.text.lstrip(" ")
-            leading = len(candidate.text) - len(stripped)
-            if leading <= 3:
-                close_match = re.match(rf"{re.escape(marker[0])}{{{len(marker)},}}[ \t]*$", stripped)
-                if close_match is not None:
-                    closing = candidate
-                    break
-            content.append(candidate)
-            probe += 1
-        result.append(_Fence(line, closing, marker, match.group("info").strip(), tuple(content)))
-        index = (probe + 1) if closing is not None else len(lines)
+
+def _fences(text: str) -> list[_Fence]:
+    """Authored fences, not indented CodeBlocks or fence-looking prose."""
+    lines = _lines(text)
+    starts = [line.start for line in lines]
+    result: list[_Fence] = []
+    for node, start, end in _pandoc_source_spans(text):
+        if node.get("t") == "CodeBlock" and (fence := _fence_from_span(lines, starts, start, end)) is not None:
+            result.append(fence)
     return result
 
 
@@ -462,41 +457,13 @@ def _mark(protected: bytearray, start: int, end: int) -> None:
 _RAW_TEX_COMMAND = re.compile(r"\\[a-zA-Z]+(?:\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})+")
 
 
-def _build_protected_map(
-    text: str,
-    lines: list[_Line],
-    frontmatter: _Frontmatter | None,
-    fences: list[_Fence],
-) -> bytearray:
+def _build_protected_map(text: str, frontmatter: _Frontmatter | None) -> bytearray:
     protected = bytearray(len(text))
     if frontmatter is not None and frontmatter.closing is not None:
-        last = frontmatter.closing
-        _mark(protected, frontmatter.opening.start, last.raw_end)
-
-    for fence in fences:
-        if fence.closing is not None:
-            _mark(protected, fence.opening.start, fence.closing.raw_end)
-
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        begin = _LATEX_BEGIN.search(line.text)
-        if begin is not None:
-            close_re = re.compile(_LATEX_END_TEMPLATE % re.escape(begin.group("name")))
-            probe = index
-            while probe < len(lines):
-                if close_re.search(lines[probe].text) is not None:
-                    _mark(protected, line.start + begin.start(), lines[probe].raw_end)
-                    index = probe + 1
-                    break
-                probe += 1
-            else:
-                index += 1
-            continue
-        index += 1
+        _mark(protected, frontmatter.opening.start, frontmatter.closing.raw_end)
 
     for node, start, end in _pandoc_source_spans(text):
-        if node.get("t") == "Math" or _is_literal_inline(node):
+        if node.get("t") in {"Math", "CodeBlock"} or _is_literal_inline(node) or _is_structural_raw_tex(node):
             _mark(protected, start, end)
         elif node.get("t") == "Div":
             line_end = text.find("\n", start, end)
@@ -530,39 +497,44 @@ def _footnote_labels(text: str) -> list[tuple[int, int]]:
     return labels
 
 
-def _build_literal_protected_map(
-    text: str,
-    frontmatter: _Frontmatter | None,
-    fences: list[_Fence],
-) -> bytearray:
+def _build_literal_protected_map(text: str, frontmatter: _Frontmatter | None) -> bytearray:
     """Protect regions where TeX-looking source is literal rather than authored TeX."""
     protected = bytearray(len(text))
     if frontmatter is not None and frontmatter.closing is not None:
-        last = frontmatter.closing
-        _mark(protected, frontmatter.opening.start, last.raw_end)
-    for fence in fences:
-        if fence.closing is not None:
-            _mark(protected, fence.opening.start, fence.closing.raw_end)
+        _mark(protected, frontmatter.opening.start, frontmatter.closing.raw_end)
     for node, start, end in _pandoc_source_spans(text):
-        if _is_literal_inline(node):
+        if node.get("t") == "CodeBlock" or _is_literal_inline(node):
             _mark(protected, start, end)
     return protected
 
 
+def _located_spans(text: str) -> list[tuple[LocatedNode, int, int]]:
+    starts = [line.start for line in _lines(text)] + [len(text)]
+    return [
+        (
+            located,
+            starts[located.source_range.start.line - 1] + located.source_range.start.column - 1,
+            starts[located.source_range.end.line - 1] + located.source_range.end.column - 1,
+        )
+        for located in located_source_nodes(text, pandoc_executable())
+    ]
+
+
 def _pandoc_source_spans(text: str) -> list[tuple[dict[str, PandocJson], int, int]]:
     """Each Pandoc node with its source offsets, from pandoc-flowmark's positions."""
-    starts = [0, *accumulate(len(line) for line in text.splitlines(keepends=True))]
-    spans: list[tuple[dict[str, PandocJson], int, int]] = []
-    for located in located_source_nodes(text, pandoc_executable()):
-        first, last = located.source_range.start, located.source_range.end
-        spans.append(
-            (
-                located.node,
-                starts[first.line - 1] + first.column - 1,
-                starts[last.line - 1] + last.column - 1,
-            )
-        )
-    return spans
+    return [(located.node, start, end) for located, start, end in _located_spans(text)]
+
+
+def _is_structural_raw_tex(node: dict[str, PandocJson]) -> bool:
+    content = node.get("c")
+    return (
+        node.get("t") in {"RawBlock", "RawInline"}
+        and isinstance(content, list)
+        and len(content) == 2
+        and content[0] in ("tex", "latex")
+        and isinstance(content[1], str)
+        and (node.get("t") == "RawBlock" or content[1].lstrip().startswith("\\begin{"))
+    )
 
 
 def _is_literal_inline(node: dict[str, PandocJson]) -> bool:
@@ -1126,99 +1098,6 @@ def _overlaps(protected: bytearray, start: int, end: int) -> bool:
     return any(protected[start:end])
 
 
-def _strip_heading_attributes(text: str) -> tuple[str, str | None]:
-    stripped = text.strip()
-    explicit_id: str | None = None
-    match = re.search(r"[ \t]+\{(?P<body>[^{}\n]*)\}[ \t]*$", stripped)
-    if match is not None:
-        id_match = _ATTR_ID.search(match.group("body"))
-        if id_match is not None:
-            explicit_id = id_match.group("id")
-        stripped = stripped[: match.start()].rstrip()
-
-    stripped = re.sub(r"[ \t]+#+[ \t]*$", "", stripped).rstrip()
-    return stripped, explicit_id
-
-
-def _headings(lines: list[_Line], protected: bytearray, frontmatter: _Frontmatter | None) -> list[_Heading]:
-    result: list[_Heading] = []
-    frontmatter_lines: set[int] = set()
-    if frontmatter is not None:
-        end = frontmatter.closing.number if frontmatter.closing is not None else lines[-1].number
-        frontmatter_lines.update(range(frontmatter.opening.number, end + 1))
-
-    consumed_setext_underlines: set[int] = set()
-    for index, line in enumerate(lines):
-        if line.number in frontmatter_lines or _overlaps(protected, line.start, line.start + 1):
-            continue
-        match = _ATX_HEADING.match(line.text)
-        if match is not None:
-            body, explicit_id = _strip_heading_attributes(match.group("body"))
-            result.append(
-                _Heading(
-                    line=line,
-                    level=len(match.group("marks")),
-                    text=body,
-                    start=line.start + match.start("marks"),
-                    end=line.end,
-                    explicit_id=explicit_id,
-                )
-            )
-            continue
-        if index + 1 >= len(lines):
-            continue
-        underline = lines[index + 1]
-        if underline.number in frontmatter_lines or _overlaps(protected, underline.start, underline.start + 1):
-            continue
-        underline_match = _SETEXT_UNDERLINE.match(underline.text)
-        if underline_match is None or not line.text.strip():
-            continue
-
-        if re.match(r"^ {0,3}(?:>|[*+] |\d+[.)] |```|~~~|:::)", line.text):
-            continue
-        body, explicit_id = _strip_heading_attributes(line.text)
-        result.append(
-            _Heading(
-                line=line,
-                level=1 if underline_match.group("marks")[0] == "=" else 2,
-                text=body,
-                start=line.start,
-                end=underline.end,
-                explicit_id=explicit_id,
-            )
-        )
-        consumed_setext_underlines.add(underline.number)
-    return result
-
-
-_VERBATIM_INLINE = re.compile(rf"`+(?P<code>[^`]+)`+|(?P<math>{INLINE_MATH.pattern})")
-
-
-def _plain_inline_text(text: str) -> str:
-    """
-    The text pandoc's `stringify` gives an inline run: markup removed, while code
-    and math keep their text verbatim (`$\\pi_1$` is `\\pi_1`, underscore included).
-    """
-    parts: list[str] = []
-    position = 0
-    for match in _VERBATIM_INLINE.finditer(text):
-        parts.append(_strip_inline_markup(text[position : match.start()]))
-        math = match.group("math")
-        parts.append(match.group("code") if math is None else math.removeprefix("\\(").removesuffix("\\)").strip("$"))
-        position = match.end()
-    parts.append(_strip_inline_markup(text[position:]))
-    return " ".join("".join(parts).split())
-
-
-def _strip_inline_markup(text: str) -> str:
-    text = re.sub(r"!?(?:\[([^\]]*)\])\([^)]*\)", r"\1", text)
-    text = re.sub(r"!?(?:\[([^\]]*)\])\[[^\]]*\]", r"\1", text)
-    text = re.sub(r"[*~]", "", text)
-
-    text = re.sub(r"(?<![^\W_])_|_(?![^\W_])", "", text)
-    return re.sub(r"<[^>]+>", "", text)
-
-
 def _pandoc_attr(
     value: PandocJson,
 ) -> tuple[str, list[str], list[tuple[str, str]]] | None:
@@ -1256,140 +1135,33 @@ def _pandoc_node_attr(
     return _pandoc_attr(content[attr_index])
 
 
-def _pandoc_headers_with_div_depth(
-    document: dict[str, PandocJson],
-) -> list[tuple[int, str, str, int]]:
-    """Headers in document order, carrying their enclosing Pandoc Div depth."""
-
-    result: list[tuple[int, str, str, int]] = []
-
-    def visit(value: PandocJson, div_depth: int) -> None:
-        if isinstance(value, list):
-            for item in value:
-                visit(item, div_depth)
-            return
-        if not isinstance(value, dict):
-            return
-
-        kind = value.get("t")
-        content = value.get("c")
-        if kind == "Header" and isinstance(content, list) and len(content) == 3:
-            level = content[0]
-            if isinstance(level, int):
-                attr = _pandoc_attr(content[1])
-                identifier = "" if attr is None else attr[0]
-                result.append(
-                    (
-                        level,
-                        " ".join(pandoc_plain(content[2]).split()),
-                        identifier,
-                        div_depth,
-                    )
-                )
-
-        child_depth = div_depth + 1 if kind == "Div" else div_depth
-        if content is not None:
-            visit(content, child_depth)
-        else:
-            for child in value.values():
-                visit(child, child_depth)
-
-    visit(document, 0)
-    return result
-
-
-def _pandoc_divs_with_depth(
-    document: dict[str, PandocJson],
-) -> list[tuple[tuple[str, list[str], list[tuple[str, str]]], int]]:
-    """Pandoc Div nodes in source order, carrying their enclosing Div depth."""
-
-    result: list[tuple[tuple[str, list[str], list[tuple[str, str]]], int]] = []
-
-    def visit(value: PandocJson, div_depth: int) -> None:
-        if isinstance(value, list):
-            for item in value:
-                visit(item, div_depth)
-            return
-        if not isinstance(value, dict):
-            return
-
-        kind = value.get("t")
-        content = value.get("c")
-        if kind == "Div" and isinstance(content, list) and len(content) == 2:
-            attr = _pandoc_attr(content[0])
-            if attr is not None:
-                result.append((attr, div_depth))
-
-        child_depth = div_depth + 1 if kind == "Div" else div_depth
-        if content is not None:
-            visit(content, child_depth)
-        else:
-            for child in value.values():
-                visit(child, child_depth)
-
-    visit(document, 0)
-    return result
-
-
-def _fenced_div_openers(
-    lines: list[_Line],
-    protected: bytearray,
-    frontmatter: _Frontmatter | None,
-) -> list[tuple[int, int]]:
-    """Source ranges for authored fenced-Div opener lines.
-
-    Pandoc decides which Div nodes exist. This locator only reconciles those
-    already-proven nodes to colon-fence opener lines for diagnostic placement.
-    """
-
-    frontmatter_lines: set[int] = set()
-    if frontmatter is not None:
-        end = frontmatter.closing.number if frontmatter.closing is not None else lines[-1].number
-        frontmatter_lines.update(range(frontmatter.opening.number, end + 1))
-
-    result: list[tuple[int, int]] = []
-    for line in lines:
-        if line.number in frontmatter_lines or _overlaps(protected, line.start, line.end):
+def _fenced_divs(text: str) -> list[tuple[list[tuple[str, str]], int, int, int]]:
+    """Authored fenced Div attributes, opener span, and full block end."""
+    result: list[tuple[list[tuple[str, str]], int, int, int]] = []
+    for node, start, end in _pandoc_source_spans(text):
+        if node.get("t") != "Div":
             continue
-        match = _DIV_FENCE_OPEN.match(line.text)
-        if match is None:
+        attr = _pandoc_node_attr(node)
+        if attr is None:
             continue
-        result.append((line.start, line.end))
+        line_end = text.find("\n", start, end)
+        opener_end = end if line_end < 0 else line_end
+        if _DIV_FENCE_OPEN.fullmatch(text[start:opener_end].replace("\r", "")):
+            result.append((attr[2], start, opener_end, end))
     return result
 
 
-def _heading_match_key(text: str) -> str:
-    """Heading text with Pandoc's `smart` extension substitutions undone.
-
-    Pandoc turns `--`, `---` and `...` into dashes and an ellipsis, and turns
-    straight quotes into curly ones or `Quoted` nodes whose marks plain text drops.
-    """
-    for typographic, ascii_form in (("—", "---"), ("–", "--"), ("…", "...")):
-        text = text.replace(typographic, ascii_form)
-    return re.sub(r"[\"'‘’“”]", "", text).casefold()
-
-
-def _reconcile_heading_locations(
-    headers: list[tuple[int, str, str]],
-    candidates: list[_Heading],
-) -> list[tuple[int, int]]:
-    """Map Pandoc-proven headers to local source candidates without creating syntax."""
-    locations: list[tuple[int, int]] = []
-    cursor = 0
-    for level, text, _identifier in headers:
-        wanted = _heading_match_key(text)
-        found: _Heading | None = None
-        while cursor < len(candidates):
-            candidate = candidates[cursor]
-            cursor += 1
-            if candidate.level != level:
-                continue
-            if _heading_match_key(_plain_inline_text(candidate.text)) != wanted:
-                continue
-            found = candidate
-            break
-        locations.append((0, 0) if found is None else (found.start, found.end))
-    return locations
+def _located_headings(text: str) -> list[tuple[int, str, int, int]]:
+    result: list[tuple[int, str, int, int]] = []
+    for node, start, end in _pandoc_source_spans(text):
+        content = node.get("c")
+        if node.get("t") != "Header" or not isinstance(content, list) or len(content) != 3:
+            continue
+        level = content[0]
+        if isinstance(level, int):
+            title = " ".join(pandoc_plain(content[2]).split())
+            result.append((level, title, start, start + len(text[start:end].rstrip())))
+    return result
 
 
 def _pandoc_identifiers(document: dict[str, PandocJson]) -> list[str]:
@@ -1413,56 +1185,6 @@ def _locate_after(text: str, needles: tuple[str, ...], start: int = 0) -> tuple[
         if best is None or candidate[0] < best[0]:
             best = candidate
     return best or (0, 0)
-
-
-def _pandoc_code_blocks(
-    document: dict[str, PandocJson],
-) -> list[tuple[tuple[str, list[str], list[tuple[str, str]]], str]]:
-    result: list[tuple[tuple[str, list[str], list[tuple[str, str]]], str]] = []
-    for node in walk_pandoc(document):
-        if node.get("t") != "CodeBlock":
-            continue
-        content = node.get("c")
-        if not isinstance(content, list) or len(content) != 2 or not isinstance(content[1], str):
-            continue
-        attr = _pandoc_attr(content[0])
-        if attr is None:
-            continue
-        result.append((attr, content[1]))
-    return result
-
-
-def _fence_source_text(fence: _Fence) -> str:
-    opening_indent = len(fence.opening.text) - len(fence.opening.text.lstrip(" "))
-    content: list[str] = []
-    for line in fence.content:
-        text = line.text
-        drop = 0
-        while drop < min(opening_indent, len(text)) and text[drop] == " ":
-            drop += 1
-        content.append(text[drop:])
-    return "\n".join(content).expandtabs(4)
-
-
-def _reconciled_fences(
-    document: dict[str, PandocJson],
-    fences: list[_Fence],
-) -> list[tuple[_Fence, tuple[str, list[str], list[tuple[str, str]]], str]]:
-    """Pair source fences with actual Pandoc CodeBlocks; unmatched source is ignored."""
-    candidates = [fence for fence in fences if fence.closing is not None]
-    cursor = 0
-    result: list[tuple[_Fence, tuple[str, list[str], list[tuple[str, str]]], str]] = []
-    for attr, code in _pandoc_code_blocks(document):
-        found: _Fence | None = None
-        while cursor < len(candidates):
-            candidate = candidates[cursor]
-            cursor += 1
-            if _fence_source_text(candidate) == code:
-                found = candidate
-                break
-        if found is not None:
-            result.append((found, attr, code))
-    return result
 
 
 def _meta_strings(value: PandocJson) -> list[str]:
@@ -1527,26 +1249,37 @@ def _pandoc_resource_findings(
     return findings
 
 
-def _labelable_paragraphs(blocks: PandocJson) -> list[list[PandocJson]]:
-    """Inlines of each paragraph a fenced div can replace, in document order.
-
-    These are top-level paragraphs and paragraphs inside fenced divs and block
-    quotes.
-    """
-    result: list[list[PandocJson]] = []
-    if not isinstance(blocks, list):
-        return result
-    for block in blocks:
-        if not isinstance(block, dict):
+def _labelable_paragraphs(text: str) -> list[tuple[list[PandocJson], int, int, list[PandocJson]]]:
+    """Paragraph inlines, paragraph bounds and original positioned inlines."""
+    result: list[tuple[list[PandocJson], int, int, list[PandocJson]]] = []
+    starts = [line.start for line in _lines(text)] + [len(text)]
+    for located, start, end in _located_spans(text):
+        content = located.node.get("c")
+        if located.node.get("t") != "Para" or any(kind not in {"Div", "BlockQuote"} for kind in located.ancestors):
             continue
-        kind = block.get("t")
-        content = block.get("c")
-        if kind == "Para" and isinstance(content, list) and content:
-            result.append(content)
-        elif kind == "BlockQuote":
-            result.extend(_labelable_paragraphs(content))
-        elif kind == "Div" and isinstance(content, list) and len(content) == 2:
-            result.extend(_labelable_paragraphs(content[1]))
+        if not isinstance(content, list) or not content:
+            continue
+        position = source_position(content[0])
+        if position is not None:
+            start = starts[position.start.line - 1] + position.start.column - 1
+        inlines: list[PandocJson] = []
+        for inline in content:
+            children = [inline]
+            if source_position(inline) is not None and isinstance(inline, dict):
+                wrapper = inline.get("c")
+                if isinstance(wrapper, list) and len(wrapper) == 2 and isinstance(wrapper[1], list):
+                    children = wrapper[1]
+            for child in children:
+                previous = inlines[-1] if inlines else None
+                if isinstance(previous, dict) and previous.get("t") == "Str" and isinstance(child, dict) and child.get("t") == "Str":
+                    inlines[-1] = {
+                        "t": "Str",
+                        "c": str(previous["c"]) + str(child["c"]),
+                    }
+                else:
+                    inlines.append(child)
+        if inlines:
+            result.append((inlines, start, end, content))
     return result
 
 
@@ -1565,20 +1298,6 @@ def _bold_label(inlines: list[PandocJson]) -> str | None:
     return None
 
 
-def _bold_label_anchor(strong: PandocJson) -> re.Pattern[str]:
-    """Source pattern from a bold marker to the first word or formula of its label."""
-    for node in walk_pandoc(strong):
-        content = node.get("c")
-        if node.get("t") == "Str" and isinstance(content, str):
-            anchor = content
-        elif node.get("t") == "Math" and isinstance(content, list):
-            anchor = str(content[1])
-        else:
-            continue
-        return re.compile(r"(?:\*\*|__)[^\n]*?" + re.escape(anchor))
-    return re.compile(r"\*\*|__")
-
-
 def _bold_label_environment(label: str) -> str | None:
     """The theorem-like div class a bold label names, if any."""
     words = [word.group(0).casefold() for word in re.finditer(r"[A-Za-z]+", label)]
@@ -1589,23 +1308,16 @@ def _bold_label_environment(label: str) -> str | None:
     return bare.casefold() if bare.isalpha() else None
 
 
-def _bold_label_findings(
-    text: str,
-    pandoc_document: dict[str, PandocJson],
-    protected: bytearray,
-) -> list[RuleFinding]:
+def _bold_label_findings(text: str) -> list[RuleFinding]:
     findings: list[RuleFinding] = []
-    cursor = 0
-    for inlines in _labelable_paragraphs(pandoc_document.get("blocks")):
+    starts = [line.start for line in _lines(text)] + [len(text)]
+    for inlines, start, _, raw_inlines in _labelable_paragraphs(text):
         label = _bold_label(inlines)
         if label is None:
             continue
-        start, end = 0, 0
-        for match in _bold_label_anchor(inlines[0]).finditer(text, cursor):
-            if not _overlaps(protected, match.start(), match.start() + 2):
-                start, end = match.span()
-                cursor = end
-                break
+        position = source_position(raw_inlines[0])
+        assert position is not None, "Pandoc must locate the opening Strong inline of a sourced paragraph"
+        end = starts[position.end.line - 1] + position.end.column - 1
         environment = _bold_label_environment(label)
         if environment is not None:
             fix = f"a theorem-like fenced div: `::: {{.{environment}}}`"
@@ -1648,9 +1360,42 @@ def _paragraph_numbered_label(inlines: list[PandocJson]) -> re.Match[str] | None
     return None
 
 
+def _located_prefix_end(inlines: list[PandocJson], count: int, starts: list[int]) -> int:
+    """End of the positioned inline containing a normalized visible-text prefix."""
+    prefix = ""
+
+    def visit(item: PandocJson, enclosing: SourceRange | None) -> SourceRange | None:
+        nonlocal prefix
+        if isinstance(item, list):
+            for child in item:
+                found = visit(child, enclosing)
+                if found is not None:
+                    return found
+            return None
+        if not isinstance(item, dict):
+            return None
+        plain = pandoc_plain(item)
+        if len(" ".join((prefix + plain).split())) < count:
+            prefix += plain
+            return None
+        position = source_position(item) or enclosing
+        kind = item.get("t")
+        content = item.get("c")
+        if isinstance(content, list) and kind not in {"Code", "Math", "RawInline"}:
+            children = content[1] if kind in {"Link", "Image", "Span", "Cite"} and len(content) >= 2 else content
+            found = visit(children, position)
+            if found is not None:
+                return found
+        assert position is not None, "Pandoc must locate the matched label inline"
+        return position
+
+    position = visit(inlines, None)
+    assert position is not None, "The matched label must have a source range"
+    return starts[position.end.line - 1] + position.end.column - 1
+
+
 def _manual_numbering_findings(
     text: str,
-    pandoc_document: dict[str, PandocJson],
     protected: bytearray,
     headings: list[tuple[str, int, int]],
     divs: list[tuple[list[tuple[str, str]], tuple[int, int]]],
@@ -1681,19 +1426,14 @@ def _manual_numbering_findings(
             (_numbering_family(match.group("kind"), "section"), number),
         )
 
-    cursor = 0
-    for inlines in _labelable_paragraphs(pandoc_document.get("blocks")):
+    starts = [line.start for line in _lines(text)] + [len(text)]
+    for inlines, paragraph_start, _, raw_inlines in _labelable_paragraphs(text):
         match = _paragraph_numbered_label(inlines)
         if match is None:
             continue
         kind, number = match.group("kind"), match.group("number")
-        anchor = re.compile(re.escape(kind) + r"[*_]*\.?[\s*_]+" + re.escape(number) + r"\b")
-        start, end = 0, 0
-        for located in anchor.finditer(text, cursor):
-            if not _overlaps(protected, located.start(), located.end()):
-                start, end = located.span()
-                cursor = end
-                break
+        start = paragraph_start
+        end = _located_prefix_end(raw_inlines, match.end("number"), starts)
         environment = _bold_label_environment(kind) or "theorem"
         report(
             f'"{match.group(0)}" is numbered by hand. Delete "{number}" and write '
@@ -1727,11 +1467,24 @@ def _manual_numbering_findings(
             )
 
     declarations = [(finding.start, finding.end) for finding in findings]
+    reference_protected = bytearray(protected)
+    for node, start, end in _pandoc_source_spans(text):
+        content = node.get("c")
+        if node.get("t") not in {"Link", "Image"} or not isinstance(content, list) or len(content) != 3 or not isinstance(content[1], list):
+            continue
+        positions = [position for inline in content[1] if (position := source_position(inline)) is not None]
+        if positions:
+            first = positions[0].start
+            last = positions[-1].end
+            _mark(reference_protected, start, starts[first.line - 1] + first.column - 1)
+            _mark(reference_protected, starts[last.line - 1] + last.column - 1, end)
+        elif not content[1]:
+            _mark(reference_protected, start, end)
     for match in _NUMBERED_REFERENCE.finditer(text):
         family = _numbering_family(match.group("kind"), "section")
         if (
             (family, match.group("number")) not in declared
-            or _overlaps(protected, match.start(), match.end())
+            or _overlaps(reference_protected, match.start(), match.end())
             or any(start <= match.start() < end for start, end in declarations)
             or _inside_citation(text, match.start())
             or _EXTERNAL_SOURCE.match(text, match.end()) is not None
@@ -1751,15 +1504,10 @@ def _manual_numbering_findings(
     return findings
 
 
-def _yaml_in_body_findings(
-    text: str,
-    pandoc_document: dict[str, PandocJson],
-    protected: bytearray,
-) -> list[RuleFinding]:
+def _yaml_in_body_findings(text: str) -> list[RuleFinding]:
     """Body paragraphs that open with a YAML key: metadata outside the front matter."""
     findings: list[RuleFinding] = []
-    cursor = 0
-    for inlines in _labelable_paragraphs(pandoc_document.get("blocks")):
+    for inlines, start, paragraph_end, _ in _labelable_paragraphs(text):
         first = inlines[0]
         if not isinstance(first, dict) or first.get("t") != "Str":
             continue
@@ -1772,23 +1520,17 @@ def _yaml_in_body_findings(
             "SoftBreak",
         }:
             continue
-        line_start = re.compile(rf"^[ \t]*{re.escape(key)}(?=\s|$)", re.MULTILINE)
-        for located in line_start.finditer(text, cursor):
-            if _overlaps(protected, located.start(), located.end()):
-                continue
-            line_end = text.find("\n", located.start())
-            end = len(text) if line_end < 0 else line_end
-            cursor = end
-            findings.append(
-                RuleFinding(
-                    "structure/yaml-in-body",
-                    "error",
-                    f"`{key}` is a YAML key in the document body, where Pandoc " + "reads it as prose. Move it into the front matter between " + "the `---` lines.",
-                    located.start(),
-                    end,
-                )
+        line_end = text.find("\n", start, paragraph_end)
+        end = paragraph_end if line_end < 0 else line_end
+        findings.append(
+            RuleFinding(
+                "structure/yaml-in-body",
+                "error",
+                f"`{key}` is a YAML key in the document body, where Pandoc reads it as prose. Move it into the front matter between the `---` lines.",
+                start,
+                end,
             )
-            break
+        )
     return findings
 
 
@@ -1808,39 +1550,25 @@ def _is_file_path(code: str) -> bool:
     return _BARE_FILE_NAME.fullmatch(code) is not None and _FILE_TYPES.guess_type(code)[0] is not None
 
 
-def _inline_code_outside_links(value: PandocJson) -> list[str]:
-    """Text of each inline code node in document order, except inside links."""
-    if isinstance(value, list):
-        return [code for item in value for code in _inline_code_outside_links(item)]
-    if not isinstance(value, dict) or value.get("t") == "Link":
-        return []
-    content = value.get("c")
-    if value.get("t") == "Code" and isinstance(content, list) and len(content) == 2:
-        return [str(content[1])]
-    return [code for child in value.values() for code in _inline_code_outside_links(child)]
-
-
-def _file_path_findings(text: str, pandoc_document: dict[str, PandocJson]) -> list[RuleFinding]:
+def _file_path_findings(text: str) -> list[RuleFinding]:
     """Inline code that hard-codes a file path instead of referring to the file."""
     findings: list[RuleFinding] = []
-    cursor = 0
-    for code in _inline_code_outside_links(pandoc_document.get("blocks")):
+    for located, start, end in _located_spans(text):
+        content = located.node.get("c")
+        if located.node.get("t") != "Code" or "Link" in located.ancestors or any(kind.startswith("Meta") for kind in located.ancestors):
+            continue
+        if not isinstance(content, list) or len(content) != 2 or not isinstance(content[1], str):
+            continue
+        code = content[1]
         if not _is_file_path(code):
             continue
-
-        span = re.compile(r"`+[ \t]*" + r"\s+".join(re.escape(part) for part in code.split()))
-        start, end = 0, 0
-        located = span.search(text, cursor)
-        if located is not None:
-            start, end = located.span()
-            cursor = end
         findings.append(
             RuleFinding(
                 "link/file-path",
                 "error",
                 f"`{code}` hard-codes a file path. Refer to the file in a form "
-                + "that tools resolve: a cross-reference (`@id`), a wikilink "
-                + "(`[[Name]]`), or a relative Markdown link.",
+                "that tools resolve: a cross-reference (`@id`), a wikilink "
+                "(`[[Name]]`), or a relative Markdown link.",
                 start,
                 end,
                 data={"path": code},
@@ -1849,52 +1577,63 @@ def _file_path_findings(text: str, pandoc_document: dict[str, PandocJson]) -> li
     return findings
 
 
-def _uncited_cross_references(value: PandocJson) -> list[tuple[str, bool]]:
-    """Cross-reference IDs written as prose or inline code, in document order.
-
-    Each item is the ID and whether it sits in inline code. Citations and links
-    already refer to their target, so IDs inside them are skipped.
-    """
-    if isinstance(value, list):
-        return [found for item in value for found in _uncited_cross_references(item)]
-    if not isinstance(value, dict) or value.get("t") in {"Link", "Cite"}:
-        return []
-    content = value.get("c")
-    if value.get("t") == "Code" and isinstance(content, list) and len(content) == 2:
-        code = str(content[1]).strip()
-        if re.fullmatch(_CROSS_REFERENCE_ID, code):
-            return [(code, True)]
-        return []
-    if value.get("t") == "Str" and isinstance(content, str):
-        return [(match.group(0), False) for match in _BARE_CROSS_REFERENCE.finditer(content)]
-    return [found for child in value.values() for found in _uncited_cross_references(child)]
-
-
-def _reference_format_findings(text: str, pandoc_document: dict[str, PandocJson], protected: bytearray) -> list[RuleFinding]:
-    """Cross-reference IDs that are not written as `@` citations."""
+def _reference_format_findings(text: str, protected: bytearray) -> list[RuleFinding]:
+    """Cross-reference IDs in positioned inline code or contiguous Pandoc Str nodes."""
     findings: list[RuleFinding] = []
-    cursor = 0
-    for identifier, in_code in _uncited_cross_references(pandoc_document.get("blocks")):
-        escaped = re.escape(identifier)
-        if in_code:
-            source = re.compile(rf"`+[ \t]*{escaped}[ \t]*`+")
-        else:
-            source = re.compile(rf"(?<![\w@#:/.-]){escaped}(?![\w:/])")
-        start, end = 0, 0
-        for located in source.finditer(text, cursor):
-            if in_code or not _overlaps(protected, located.start(), located.end()):
-                start, end = located.span()
-                cursor = end
-                break
+
+    def report(identifier: str, start: int, end: int) -> None:
         findings.append(
             RuleFinding(
                 "link/reference-format",
                 "error",
-                f'"{identifier}" names a cross-reference ID but does not cite it. ' + f"Write `@{identifier}`; the renderer links it and fills in " + "the number.",
+                f'"{identifier}" names a cross-reference ID but does not cite it. Write `@{identifier}`; the renderer links it and fills in the number.',
                 start,
                 end,
             )
         )
+
+    run: list[tuple[str, int, int]] = []
+
+    def flush() -> None:
+        if not run:
+            return
+        plain = "".join(value for value, _, _ in run)
+        for match in _BARE_CROSS_REFERENCE.finditer(plain):
+            offset = 0
+            start = run[0][1]
+            end = run[-1][2]
+            for value, first, last in run:
+                next_offset = offset + len(value)
+                authored = [index for index in range(first, last) if text[index] != "\r"]
+                if offset <= match.start() < next_offset:
+                    start = authored[match.start() - offset] if len(value) == len(authored) else first
+                if offset < match.end() <= next_offset:
+                    end = authored[match.end() - offset - 1] + 1 if len(value) == len(authored) else last
+                    break
+                offset = next_offset
+            if not _overlaps(protected, start, end):
+                report(match.group(0), start, end)
+        run.clear()
+
+    previous_ancestors: tuple[str, ...] = ()
+    for located, start, end in _located_spans(text):
+        kind = located.node.get("t")
+        content = located.node.get("c")
+        if any(ancestor in {"Link", "Cite"} or ancestor.startswith("Meta") for ancestor in located.ancestors):
+            flush()
+            continue
+        if kind == "Str" and isinstance(content, str):
+            if run and (run[-1][2] > start or text[run[-1][2] : start].strip("\r") or previous_ancestors != located.ancestors):
+                flush()
+            run.append((content, start, end))
+            previous_ancestors = located.ancestors
+            continue
+        flush()
+        if kind == "Code" and isinstance(content, list) and len(content) == 2 and isinstance(content[1], str):
+            identifier = content[1].strip()
+            if re.fullmatch(_CROSS_REFERENCE_ID, identifier):
+                report(identifier, start, end)
+    flush()
     return findings
 
 
@@ -1902,7 +1641,6 @@ def _pandoc_semantic_findings(
     text: str,
     pandoc_document: dict[str, PandocJson],
     lines: list[_Line],
-    frontmatter: _Frontmatter | None,
     fences: list[_Fence],
     protected: bytearray,
     styles: frozenset[StyleRule],
@@ -1911,12 +1649,10 @@ def _pandoc_semantic_findings(
     """Semantic lint rules over constructs whose existence Pandoc already proved."""
     findings: list[RuleFinding] = []
 
-    divs_with_depth = _pandoc_divs_with_depth(pandoc_document)
-    div_openers = _fenced_div_openers(lines, protected, frontmatter)
-    for index, (_attr, div_depth) in enumerate(divs_with_depth):
-        if div_depth == 0:
+    divs = _fenced_divs(text)
+    for _properties, start, end, _block_end in divs:
+        if not any(outer_start < start < outer_end for _, outer_start, _, outer_end in divs):
             continue
-        start, end = div_openers[index] if index < len(div_openers) else (0, 0)
         findings.append(
             RuleFinding(
                 "structure/nested-fenced-div",
@@ -1927,10 +1663,10 @@ def _pandoc_semantic_findings(
             )
         )
 
-    findings.extend(_bold_label_findings(text, pandoc_document, protected))
-    findings.extend(_yaml_in_body_findings(text, pandoc_document, protected))
-    findings.extend(_file_path_findings(text, pandoc_document))
-    findings.extend(_reference_format_findings(text, pandoc_document, protected))
+    findings.extend(_bold_label_findings(text))
+    findings.extend(_yaml_in_body_findings(text))
+    findings.extend(_file_path_findings(text))
+    findings.extend(_reference_format_findings(text, protected))
     for dropped in dropped_pipe_table_cells(text, pandoc_executable()):
         line = lines[dropped.line - 1]
         findings.append(
@@ -1943,26 +1679,21 @@ def _pandoc_semantic_findings(
             )
         )
 
-    headers_with_depth = _pandoc_headers_with_div_depth(pandoc_document)
-    headers = [(level, title, identifier) for level, title, identifier, _div_depth in headers_with_depth]
-    local_headers = _headings(lines, protected, frontmatter)
-    header_locations = _reconcile_heading_locations(headers, local_headers)
+    headings = _located_headings(text)
     findings.extend(
         _manual_numbering_findings(
             text,
-            pandoc_document,
             protected,
-            [(title, *header_locations[index]) for index, (_level, title, _identifier) in enumerate(headers)],
-            [(attr[2], div_openers[index] if index < len(div_openers) else (0, 0)) for index, (attr, _depth) in enumerate(divs_with_depth)],
+            [(title, start, end) for _level, title, start, end in headings],
+            [(properties, (start, end)) for properties, start, end, _block_end in divs],
         )
     )
     previous_level: int | None = None
     seen_heading_text: dict[str, int] = {}
     h1_count = 0
     first_h1 = 0
-    for index, (level, title, _identifier, div_depth) in enumerate(headers_with_depth):
-        start, end = header_locations[index]
-        if div_depth > 0:
+    for level, title, start, end in headings:
+        if any(div_start < start < div_end for _, div_start, _, div_end in divs):
             findings.append(
                 RuleFinding(
                     "structure/heading-in-fenced-div",
@@ -2036,7 +1767,7 @@ def _pandoc_semantic_findings(
             )
         )
 
-    for fence, _attr, _code in _reconciled_fences(pandoc_document, fences):
+    for fence in fences:
         if _fence_language(fence.info) is None:
             findings.append(
                 RuleFinding(
@@ -2193,7 +1924,10 @@ def _resolve_local_resource(source_path: Path, value: str) -> Path:
 def _target_pandoc_ids(path: Path) -> set[str] | None:
     try:
         target_text = record_path(path).read_text()
-    except OSError, UnicodeError:
+    except (
+        OSError,
+        UnicodeError,
+    ):
         return None
     parsed = parse_pandoc_for_lint(target_text)
     if parsed.document is None:
@@ -2349,16 +2083,14 @@ def lint_rule_findings(
     styles = styles or frozenset()
     lines = _lines(text)
     frontmatter = _frontmatter(lines)
-    frontmatter_line_numbers: set[int] = set()
-    if frontmatter is not None:
-        last_number = frontmatter.closing.number if frontmatter.closing is not None else lines[-1].number
-        frontmatter_line_numbers.update(range(frontmatter.opening.number, last_number + 1))
-    fences = _fences(lines, frontmatter_line_numbers)
-    protected = _build_protected_map(text, lines, frontmatter, fences)
-    literal = _build_literal_protected_map(text, frontmatter, fences)
+    fences = _fences(text)
+    protected = _build_protected_map(text, frontmatter)
+    literal = _build_literal_protected_map(text, frontmatter)
 
     tikz_fence_findings: list[RuleFinding] = []
-    for fence in fences:
+    starts = [line.start for line in lines]
+    malformed = [fence for node, start, end in _pandoc_source_spans(text) if node.get("t") == "Para" and (fence := _fence_from_span(lines, starts, start, end)) is not None]
+    for fence in [*fences, *malformed]:
         info = fence.info.strip()
         if info in {"tikz", "tikzcd"}:
             continue
@@ -2398,7 +2130,6 @@ def lint_rule_findings(
             text,
             pandoc_document,
             lines,
-            frontmatter,
             fences,
             protected,
             styles,
@@ -2428,28 +2159,16 @@ def source_frontmatter(lines: list[_Line]) -> _Frontmatter | None:
     return _frontmatter(lines)
 
 
-def source_fences(
-    lines: list[_Line],
-    protected_line_numbers: set[int],
-) -> list[_Fence]:
-    return _fences(lines, protected_line_numbers)
+def source_fences(text: str) -> list[_Fence]:
+    return _fences(text)
 
 
-def source_protected_map(
-    text: str,
-    lines: list[_Line],
-    frontmatter: _Frontmatter | None,
-    fences: list[_Fence],
-) -> bytearray:
-    return _build_protected_map(text, lines, frontmatter, fences)
+def source_protected_map(text: str, frontmatter: _Frontmatter | None) -> bytearray:
+    return _build_protected_map(text, frontmatter)
 
 
-def source_literal_protected_map(
-    text: str,
-    frontmatter: _Frontmatter | None,
-    fences: list[_Fence],
-) -> bytearray:
-    return _build_literal_protected_map(text, frontmatter, fences)
+def source_literal_protected_map(text: str, frontmatter: _Frontmatter | None) -> bytearray:
+    return _build_literal_protected_map(text, frontmatter)
 
 
 def pandoc_math_regions(text: str) -> list[tuple[int, int]]:

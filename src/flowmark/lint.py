@@ -119,12 +119,10 @@ def _offset_to_point(text: str, offset: int) -> tuple[int, int]:
 
 
 def _point_to_offset(text: str, line: int, column: int) -> int:
-    lines = text.splitlines(keepends=True)
-    if not lines:
-        return 0
+    lines = text.split("\n")
     line_index = max(0, min(len(lines) - 1, line - 1))
-    start = sum(len(item) for item in lines[:line_index])
-    visible = lines[line_index].rstrip("\r\n")
+    start = sum(len(item) + 1 for item in lines[:line_index])
+    visible = lines[line_index].rstrip("\r")
     return min(start + len(visible), start + max(0, column - 1))
 
 
@@ -173,9 +171,9 @@ def _pandoc_message_rule(message: PandocMessage) -> str:
 def _pandoc_message_finding(text: str, message: PandocMessage) -> RuleFinding:
     line = message.line or 1
     column = message.column or 1
-    lines = text.splitlines() or [""]
+    lines = text.split("\n")
     line_index = max(0, min(len(lines) - 1, line - 1))
-    end_column = min(len(lines[line_index]) + 1, column + 1)
+    end_column = min(len(lines[line_index].rstrip("\r")) + 1, column + 1)
     return RuleFinding(
         rule=_pandoc_message_rule(message),
         severity="error" if message.severity == "error" else "warning",
