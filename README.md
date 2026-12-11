@@ -1,4 +1,6 @@
 <!-- Generated from docs/shared/flowmark-readme-shared.md by `make readme`; edit that
+
+[Architecture map](ARCHITECTURE.md) — implemented subsystems, source references, diagrams and machine-readable model.
 file, not this one.
 -->
 

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://likec4.dev/schemas/config.json",
+  "name": "pandoc-flowmark",
+  "title": "Pandoc Flowmark architecture",
+  "metadata": {
+    "description": "Source-derived semantic architecture at 3543acc8d00f94a51d049e862bb3d96dc69bb7cc"
+  }
+}

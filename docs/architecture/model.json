@@ -1,0 +1,4727 @@
+{
+  "_stage": "computed",
+  "projectId": "pandoc-flowmark",
+  "project": {
+    "id": "pandoc-flowmark",
+    "title": "Pandoc Flowmark architecture",
+    "metadata": {
+      "description": "Source-derived semantic architecture at 3543acc8d00f94a51d049e862bb3d96dc69bb7cc"
+    }
+  },
+  "specification": {
+    "tags": {
+      "build": {
+        "color": "tomato"
+      },
+      "external": {
+        "color": "grass"
+      },
+      "generated": {
+        "color": "blue"
+      },
+      "legacy": {
+        "color": "ruby"
+      },
+      "owned": {
+        "color": "orange"
+      },
+      "test": {
+        "color": "indigo"
+      },
+      "upstream": {
+        "color": "pink"
+      }
+    },
+    "elements": {
+      "repository": {
+        "style": {}
+      },
+      "application": {
+        "style": {}
+      },
+      "library": {
+        "style": {}
+      },
+      "subsystem": {
+        "style": {}
+      },
+      "datastore": {
+        "style": {
+          "shape": "cylinder"
+        }
+      },
+      "externalProcess": {
+        "style": {}
+      },
+      "externalService": {
+        "style": {}
+      },
+      "actor": {
+        "style": {}
+      }
+    },
+    "relationships": {},
+    "deployments": {},
+    "metadataKeys": [
+      "entrypoints",
+      "evidence",
+      "ownership",
+      "sourcePaths",
+      "sourceRevision",
+      "state"
+    ],
+    "customColors": {}
+  },
+  "elements": {
+    "project": {
+      "metadata": {
+        "sourcePaths": [
+          "pyproject.toml",
+          "src/flowmark/cli.py",
+          "src/flowmark/lint_cli.py",
+          "src/flowmark/__init__.py"
+        ],
+        "ownership": "GitHub identifies this as a fork of jlevy/flowmark, and pyproject.toml retains Joshua Levy as author. The inherited public formatting/file-discovery/line-wrapping/typography/skill surface remains part of the application. This inspected fork integrates source-position Pandoc formatting, verification and a standalone lint/plugin/context system. All tracked implementation is maintained here; inherited areas are identified without asserting an uninspected merge-base diff. The TeXstudio vocabulary is generated from an external completion corpus with a recorded upstream commit.",
+        "sourceRevision": "3543acc8d00f94a51d049e862bb3d96dc69bb7cc"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/pyproject.toml",
+          "title": "pyproject.toml"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/cli.py",
+          "title": "src/flowmark/cli.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_cli.py",
+          "title": "src/flowmark/lint_cli.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "Python; Pandoc JSON/source positions; TOML; CLI",
+      "description": {
+        "txt": "A Markdown/plaintext formatter and editor-neutral linter. The formatter rewrites authored source using positions from a configured Pandoc reader and checks parsed meaning before writes. The linter runs named syntax, mathematical-authoring, bibliography, resource and workspace-context rules, returns ranged diagnostics/suggestions, and optionally applies explicit machine fixes."
+      },
+      "title": "Pandoc Flowmark",
+      "kind": "repository",
+      "id": "project"
+    },
+    "pandoc": {
+      "metadata": {
+        "ownership": "External dependency; implementation is outside this repository"
+      },
+      "style": {},
+      "tags": [
+        "external"
+      ],
+      "technology": "stdin/stdout subprocess JSON",
+      "description": {
+        "txt": "Owns Markdown grammar, custom flowmark_tags/sourcepos extensions, JSON AST and bibliography-to-CSL reading."
+      },
+      "title": "Configured source-position Pandoc",
+      "kind": "externalProcess",
+      "id": "pandoc"
+    },
+    "host": {
+      "metadata": {
+        "ownership": "External dependency; implementation is outside this repository"
+      },
+      "style": {},
+      "tags": [
+        "external"
+      ],
+      "technology": "Python options or JSON context file",
+      "description": {
+        "txt": "May supply macro policy, workspace reference/wikilink resolutions and TikZ compiler diagnostics and consume dependency/diagnostic JSON."
+      },
+      "title": "Editor or CLI integration context",
+      "kind": "actor",
+      "id": "host"
+    },
+    "plugins": {
+      "metadata": {
+        "ownership": "External dependency; implementation is outside this repository"
+      },
+      "style": {},
+      "tags": [
+        "external"
+      ],
+      "technology": "entrypoints; module import; file exec",
+      "description": {
+        "txt": "Registers additional Python rule callbacks in the current interpreter."
+      },
+      "title": "Installed/configured lint plugins",
+      "kind": "externalProcess",
+      "id": "plugins"
+    },
+    "texstudio": {
+      "metadata": {
+        "ownership": "External dependency; implementation is outside this repository"
+      },
+      "style": {},
+      "tags": [
+        "external"
+      ],
+      "technology": "Git checkout of completion/*.cwl",
+      "description": {
+        "txt": "Owns upstream CWL vocabulary consumed only by the explicit generation tool."
+      },
+      "title": "TeXstudio completion repository",
+      "kind": "externalService",
+      "id": "texstudio"
+    },
+    "project.interfaces": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/cli.py",
+          "src/flowmark/lint_cli.py",
+          "src/flowmark/__init__.py"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/cli.py",
+          "title": "src/flowmark/cli.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_cli.py",
+          "title": "src/flowmark/lint_cli.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/__init__.py",
+          "title": "src/flowmark/__init__.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "Python argparse; library API",
+      "description": {
+        "txt": "CLI and importable entrypoints compose common formatting/lint implementations."
+      },
+      "title": "Commands and public Python API",
+      "kind": "application",
+      "id": "project.interfaces"
+    },
+    "project.configuration": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/config.py",
+          "src/flowmark/file_resolver/resolver.py",
+          "src/flowmark/file_resolver/gitignore.py"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/config.py",
+          "title": "src/flowmark/config.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/file_resolver/resolver.py",
+          "title": "src/flowmark/file_resolver/resolver.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/file_resolver/gitignore.py",
+          "title": "src/flowmark/file_resolver/gitignore.py"
+        }
+      ],
+      "tags": [
+        "upstream",
+        "owned"
+      ],
+      "technology": "tomllib; pathspec; os.walk",
+      "description": {
+        "txt": "Finds the nearest .flowmark.toml/flowmark.toml/pyproject configuration, validates formatting and lint sections, and resolves explicit files, directory walks and globs with pathspec ignore/include/exclude/size policy and optional dependency observers."
+      },
+      "title": "TOML policy and file discovery",
+      "kind": "library",
+      "id": "project.configuration"
+    },
+    "project.formatting": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/reformat_api.py",
+          "src/flowmark/pandoc_source.py"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/reformat_api.py",
+          "title": "src/flowmark/reformat_api.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+          "title": "src/flowmark/pandoc_source.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "Python; Pandoc AST",
+      "description": {
+        "txt": "Coordinates malformed-input refusal, position-based edits, line wrapping and semantic comparison before emitting or replacing document text."
+      },
+      "title": "Checked source formatting",
+      "kind": "library",
+      "id": "project.formatting"
+    },
+    "project.wrapping": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/linewrapping/line_wrappers.py",
+          "src/flowmark/atomic_spans.py"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/line_wrappers.py",
+          "title": "src/flowmark/linewrapping/line_wrappers.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/atomic_spans.py",
+          "title": "src/flowmark/atomic_spans.py"
+        }
+      ],
+      "tags": [
+        "upstream",
+        "owned"
+      ],
+      "technology": "Python strings/regex",
+      "description": {
+        "txt": "Inherited-style reusable wrapping surface remains active under the source-aware Markdown implementation."
+      },
+      "title": "Reusable text, token and typography utilities",
+      "kind": "library",
+      "id": "project.wrapping"
+    },
+    "project.syntax": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/pandoc_reader.py",
+          "src/flowmark/pandoc_dialect.py",
+          "src/flowmark/pandoc_lint.py",
+          "src/flowmark/markdown_ast.py"
+        ],
+        "state": "Reader JSON and located-node caches are process-local LRU caches with maxsize 32.",
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_reader.py",
+          "title": "src/flowmark/pandoc_reader.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_dialect.py",
+          "title": "src/flowmark/pandoc_dialect.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_lint.py",
+          "title": "src/flowmark/pandoc_lint.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "Pandoc subprocess; JSON; sourcepos",
+      "description": {
+        "txt": "Finds FLOWMARK_PANDOC or pandoc-flowmark, invokes the canonical dialect with time/GHC-heap bounds, caches JSON/located reads, converts tab-expanded source positions to character offsets and exposes read-only AST/link helpers. Lint parsing uses the related dialect with native_divs disabled and parses stderr diagnostics."
+      },
+      "title": "Pandoc reader, source coordinates and AST access",
+      "kind": "library",
+      "id": "project.syntax"
+    },
+    "project.linting": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/lint.py",
+          "src/flowmark/lint_engine.py"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint.py",
+          "title": "src/flowmark/lint.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_engine.py",
+          "title": "src/flowmark/lint_engine.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "Python rule callbacks; ranged JSON diagnostics",
+      "description": {
+        "txt": "Runs a shared rule registry over parsed source/context and optionally applies explicitly supplied fixes."
+      },
+      "title": "Editor-neutral diagnostics and rule execution",
+      "kind": "library",
+      "id": "project.linting"
+    },
+    "project.authoring": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/lint_authoring.py",
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+          "title": "src/flowmark/lint_authoring.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "RuleContext data; filesystem; Pandoc",
+      "description": {
+        "txt": "Separates TeX vocabulary/macros, external resources, bibliography and host-supplied workspace/compilation context within lint_authoring.py."
+      },
+      "title": "Context-aware authoring checks",
+      "kind": "library",
+      "id": "project.authoring"
+    },
+    "project.dependencies": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/lint_dependencies.py",
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_dependencies.py",
+          "title": "src/flowmark/lint_dependencies.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "ContextVar; JSON depfile",
+      "description": {
+        "txt": "ContextVar-scoped collector records exact paths, recursive roots, globs and root/pattern pairs before reads or existence probes, including misses. Writes deterministic versioned JSON separately from diagnostics so an editor can track invalidation inputs."
+      },
+      "title": "Run-scoped dependency recorder",
+      "kind": "library",
+      "id": "project.dependencies"
+    },
+    "project.skill_delivery": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/skill.py",
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/skill.py",
+          "title": "src/flowmark/skill.py"
+        }
+      ],
+      "tags": [
+        "upstream",
+        "owned"
+      ],
+      "technology": "importlib.resources; filesystem",
+      "description": {
+        "txt": "Reads packaged skill guidance, displays repository documentation when available and installs a skill file under the configured agent base. This is an explicit CLI filesystem action, separate from formatting/linting."
+      },
+      "title": "Agent skill/resource delivery",
+      "kind": "subsystem",
+      "id": "project.skill_delivery"
+    },
+    "project.engineering": {
+      "metadata": {
+        "sourcePaths": [
+          "pyproject.toml",
+          "devtools/lint.py",
+          "devtools/benchmark.py",
+          "scripts/check-golden-coverage.sh"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/pyproject.toml",
+          "title": "pyproject.toml"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/devtools/lint.py",
+          "title": "devtools/lint.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/devtools/benchmark.py",
+          "title": "devtools/benchmark.py"
+        }
+      ],
+      "tags": [
+        "test",
+        "build"
+      ],
+      "technology": "Hatch; uv; pytest; tryscript; GitHub Actions",
+      "description": {
+        "txt": "Hatch/uv dynamic packaging, test/golden fixtures, CI/publish configuration, benchmarks and README generation; lint tooling delegates Ruff to external central QC. Development hooks configure GitHub CLI availability; .envrc and editor/tool configs are tracked integration inputs."
+      },
+      "title": "Build, tests, benchmarks and integration tooling",
+      "kind": "subsystem",
+      "id": "project.engineering"
+    },
+    "project.interfaces.format_cli": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/cli.py",
+          "src/flowmark/__init__.py"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/cli.py",
+          "title": "src/flowmark/cli.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/__init__.py",
+          "title": "src/flowmark/__init__.py"
+        }
+      ],
+      "tags": [
+        "upstream",
+        "owned"
+      ],
+      "technology": "argparse; Python exports",
+      "description": {
+        "txt": "Parses formatting/destination/file-discovery flags, applies built-in < auto < config < explicit-flag precedence, supports stdin and batch processing, reports refused inputs and exposes formatter/AST/tokenization APIs from the package."
+      },
+      "title": "Formatting command and public facade",
+      "kind": "subsystem",
+      "id": "project.interfaces.format_cli"
+    },
+    "project.interfaces.lint_cli": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/lint_cli.py",
+        "entrypoints": [
+          "main",
+          "_run"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_cli.py",
+          "title": "src/flowmark/lint_cli.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "argparse; JSON; filesystem",
+      "description": {
+        "txt": "Resolves per-file config/context/rule overrides, invokes lint or fix, writes changed files for --fix, prints versioned JSON or text diagnostics and optionally records dependencies. Rule catalogue and effective TeX vocabulary have separate output modes."
+      },
+      "title": "Lint command and editor JSON output",
+      "kind": "subsystem",
+      "id": "project.interfaces.lint_cli"
+    },
+    "project.formatting.workflow": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/reformat_api.py",
+          "src/flowmark/preflight.py"
+        ],
+        "entrypoints": [
+          "reformat_text",
+          "reformat_text_unchecked",
+          "reformat_file",
+          "reformat_files"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/reformat_api.py",
+          "title": "src/flowmark/reformat_api.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/preflight.py",
+          "title": "src/flowmark/preflight.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "Python; atomic file replacement",
+      "description": {
+        "txt": "Separates plaintext from Markdown, preserves frontmatter, rejects unclosed fences/rejected-math/dropped-table-cell cases, formats source and verifies changed Markdown. Writes happen after formatting succeeds, through strif atomic_output_file for named/in-place destinations; batch refusals leave those files unchanged and increment failure status."
+      },
+      "title": "Formatting, refusal and file destinations",
+      "kind": "subsystem",
+      "id": "project.formatting.workflow"
+    },
+    "project.formatting.facade": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/formats/flowmark_markdown.py",
+          "src/flowmark/linewrapping/markdown_filling.py"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/formats/flowmark_markdown.py",
+          "title": "src/flowmark/formats/flowmark_markdown.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/markdown_filling.py",
+          "title": "src/flowmark/linewrapping/markdown_filling.py"
+        }
+      ],
+      "tags": [
+        "upstream",
+        "owned"
+      ],
+      "technology": "Dataclasses; source text; Pandoc",
+      "description": {
+        "txt": "Defines typed wrap/pass/list-spacing choices, splits/rejoins leading YAML frontmatter, provides a sourced parse/render object and normalizes blank edges/final newline around the source-edit pipeline."
+      },
+      "title": "Markdown document/options and frontmatter facade",
+      "kind": "subsystem",
+      "id": "project.formatting.facade"
+    },
+    "project.formatting.edits": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/pandoc_source.py",
+        "entrypoints": [
+          "format_sourced_markdown",
+          "_apply_edits"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+          "title": "src/flowmark/pandoc_source.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "LocatedNode; SourceEdit",
+      "description": {
+        "txt": "Runs tab/spelling/tag/list/note/HTML layout passes, optional heading cleanup/hyphen joins/typography, paragraph wrapping, list/code/table/rule/gap/heading/quote spacing. Each pass reads current source positions; edits apply by source offsets rather than serializing a whole new AST."
+      },
+      "title": "Ordered source-edit pipeline",
+      "kind": "subsystem",
+      "id": "project.formatting.edits"
+    },
+    "project.formatting.paragraphs": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/pandoc_source.py",
+        "entrypoints": [
+          "wrap_plain_paragraphs",
+          "paragraph_wrappers"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+          "title": "src/flowmark/pandoc_source.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "Pandoc positions; protected character spans",
+      "description": {
+        "txt": "Locates Para/Plain nodes, respects list/quote/footnote indentation, hides whitespace inside parser-proven code/math/raw/link/citation/note atoms, preserves multiline display math and hard/nonbreaking spaces, and restores atoms after sentence/width wrapping. Table-shaped or ambiguous container segments are handled through source checks."
+      },
+      "title": "Atomic paragraph wrapping and container layout",
+      "kind": "subsystem",
+      "id": "project.formatting.paragraphs"
+    },
+    "project.formatting.structure": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/pandoc_source.py",
+        "entrypoints": [
+          "normalize_sourced_pipe_tables",
+          "dropped_pipe_table_cells",
+          "normalize_sourced_list_indentation",
+          "separate_sourced_lazy_lists"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+          "title": "src/flowmark/pandoc_source.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "Pandoc sourced blocks",
+      "description": {
+        "txt": "Adjusts list indentation/markers/tightness, code indentation, HTML block layout, pipe-table columns, thematic rules, heading/quote/blank separators, lazy lists and note definitions using located blocks. Detects pipe-table text that the parser dropped before rewrite."
+      },
+      "title": "Structural source normalization",
+      "kind": "subsystem",
+      "id": "project.formatting.structure"
+    },
+    "project.formatting.verification": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/pandoc_verify.py",
+        "entrypoints": [
+          "check_meaning_preserved",
+          "_pandoc_ast_pair",
+          "_canonical"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_verify.py",
+          "title": "src/flowmark/pandoc_verify.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "Pandoc JSON; ThreadPoolExecutor",
+      "description": {
+        "txt": "Parses before/after body trees concurrently, canonicalizes declared whitespace/math spelling differences and tries the finite normalization registry for requested cleanup/list/quote/hyphen/alert/lazy-list transformations. Reports the first unreconciled block and raises MeaningChangedError; callers choose whether to invoke the gate."
+      },
+      "title": "Meaning comparison gate",
+      "kind": "subsystem",
+      "id": "project.formatting.verification"
+    },
+    "project.wrapping.lines": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/linewrapping/line_wrappers.py",
+          "src/flowmark/linewrapping/text_wrapping.py",
+          "src/flowmark/linewrapping/sentence_split_regex.py"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/line_wrappers.py",
+          "title": "src/flowmark/linewrapping/line_wrappers.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/text_wrapping.py",
+          "title": "src/flowmark/linewrapping/text_wrapping.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/sentence_split_regex.py",
+          "title": "src/flowmark/linewrapping/sentence_split_regex.py"
+        }
+      ],
+      "tags": [
+        "upstream",
+        "owned"
+      ],
+      "technology": "Python regex; wrapper callbacks",
+      "description": {
+        "txt": "Splits paragraphs, applies indentation and line widths, wraps at heuristic sentence boundaries, escapes line-start Markdown syntax and preserves hard breaks. Sentence splitting uses offset-preserving atomic words, abbreviation rules and math/citation endings."
+      },
+      "title": "Sentence/width and plain-text wrapping",
+      "kind": "subsystem",
+      "id": "project.wrapping.lines"
+    },
+    "project.wrapping.atoms": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/atomic_spans.py",
+          "src/flowmark/linewrapping/atomic_patterns.py",
+          "src/flowmark/linewrapping/tag_handling.py"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/atomic_spans.py",
+          "title": "src/flowmark/atomic_spans.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/atomic_patterns.py",
+          "title": "src/flowmark/linewrapping/atomic_patterns.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/tag_handling.py",
+          "title": "src/flowmark/linewrapping/tag_handling.py"
+        }
+      ],
+      "tags": [
+        "upstream",
+        "owned"
+      ],
+      "technology": "Regex spans; Pandoc tag locations",
+      "description": {
+        "txt": "Provides offset-preserving span/word patterns for unparsed text and template/HTML tag detection, adjacent-tag normalization and newline wrappers. The exported heuristic API is distinct from parser-backed link extraction; sourced Markdown uses Pandoc nodes for Markdown atoms."
+      },
+      "title": "Atomic token and template-tag APIs",
+      "kind": "subsystem",
+      "id": "project.wrapping.atoms"
+    },
+    "project.wrapping.typography": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/typography/smartquotes.py",
+          "src/flowmark/typography/ellipses.py"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/typography/smartquotes.py",
+          "title": "src/flowmark/typography/smartquotes.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/typography/ellipses.py",
+          "title": "src/flowmark/typography/ellipses.py"
+        }
+      ],
+      "tags": [
+        "upstream",
+        "owned"
+      ],
+      "technology": "Python regex",
+      "description": {
+        "txt": "Transforms eligible prose quote/ellipsis forms while protecting template tags and limiting quote-pair changes; the source pipeline selects located prose regions and verifies candidate smart-quote edits."
+      },
+      "title": "Smart quotes and ellipses",
+      "kind": "subsystem",
+      "id": "project.wrapping.typography"
+    },
+    "project.linting.workflow": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/lint.py",
+        "entrypoints": [
+          "lint_text",
+          "fix_text",
+          "lint_rules"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint.py",
+          "title": "src/flowmark/lint.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "RuleContext; LintDiagnostic; FixResult",
+      "description": {
+        "txt": "Builds built-in/authoring/parser/plugin registry, validates configured IDs, parses exact text, converts parser messages to rules and invokes enabled checks. Converts offsets to line/column ranges, applies severity policy, sorts results and applies non-overlapping declared fixes for at most ten re-lint passes."
+      },
+      "title": "Lint orchestration, diagnostic ranges and fix loop",
+      "kind": "subsystem",
+      "id": "project.linting.workflow"
+    },
+    "project.linting.registry": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/lint_engine.py",
+        "state": "Plugins execute in-process and may populate shared per-run RuleContext.cache.",
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_engine.py",
+          "title": "src/flowmark/lint_engine.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "importlib; Python entrypoints",
+      "description": {
+        "txt": "Defines rule/context/finding/suggestion/setting contracts, rejects duplicate rule names, applies enablement/severity/options and checks rule identity. Loads installed flowmark.lint_rules entrypoints or configured module/file plugins and calls their registration function."
+      },
+      "title": "Named-rule/plugin extension engine",
+      "kind": "subsystem",
+      "id": "project.linting.registry"
+    },
+    "project.linting.structure": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/lint_rules.py",
+        "entrypoints": [
+          "lint_rule_findings",
+          "_pandoc_semantic_findings",
+          "_cached_correctness_findings"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_rules.py",
+          "title": "src/flowmark/lint_rules.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "Pandoc AST; located spans",
+      "description": {
+        "txt": "Uses parser-proven nodes and source protection maps for headings, divs, table-cell loss, reference/footnote/link attributes, code-fence/language/tab rules, image alt text, manual labels/numbering, source paths and frontmatter-in-body checks; caches the common correctness pass in RuleContext."
+      },
+      "title": "Core structural and semantic rules",
+      "kind": "subsystem",
+      "id": "project.linting.structure"
+    },
+    "project.linting.math_style": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/lint_rules.py",
+        "entrypoints": [
+          "_mathematical_findings",
+          "_notation_policy_findings",
+          "_statement_structure_findings",
+          "_style_findings"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_rules.py",
+          "title": "src/flowmark/lint_rules.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "Protected source scans within Pandoc regions",
+      "description": {
+        "txt": "Checks grouping/left-right pairing/repeated scripts inside parser-recognized math, emits bare-operator fixes and notation/statement/prose/TikZ-fence diagnostics. Optional named style rules cover list/fence markers, bare URLs, headings, inline HTML and line length. These are source policies, not mathematical theorem verification."
+      },
+      "title": "Mathematical syntax and authoring-style rules",
+      "kind": "subsystem",
+      "id": "project.linting.math_style"
+    },
+    "project.authoring.vocabulary": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/lint_authoring.py",
+        "entrypoints": [
+          "_macro_inventory",
+          "_texstudio_vocabulary",
+          "_unknown_tex_commands"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+          "title": "src/flowmark/lint_authoring.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "JSON; TeX scans; package graph",
+      "description": {
+        "txt": "Loads the generated TeXstudio package/include graph, computes active package/class closure from context and raw TeX, reads configured TeX/JSON macro files/trees/globs and alias maps, adds local declarations and caches inventory. Unknown-command diagnostics distinguish inactive-package providers, retired aliases and unknown names."
+      },
+      "title": "TeX command/package and macro inventory",
+      "kind": "subsystem",
+      "id": "project.authoring.vocabulary"
+    },
+    "project.authoring.macros": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/lint_authoring.py",
+        "entrypoints": [
+          "_user_macro_candidates",
+          "_script_macro_candidates",
+          "_semantic_macro_arity",
+          "_house_delimiter_macros"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+          "title": "src/flowmark/lint_authoring.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "TeX token/group analysis; rapidfuzz",
+      "description": {
+        "txt": "Analyzes configured macro definitions/arity, expansion patterns, delimiters and scripts; suggests user/semantic/house macros, checks notation consistency and braced arity, and emits authorial-residue and caption-placement findings."
+      },
+      "title": "Semantic macro and notation suggestions",
+      "kind": "subsystem",
+      "id": "project.authoring.macros"
+    },
+    "project.authoring.references": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/lint_authoring.py",
+        "entrypoints": [
+          "_snapshot_rule_findings",
+          "_citation_findings",
+          "_wikilink_findings",
+          "_tikz_compile_errors"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+          "title": "src/flowmark/lint_authoring.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "RuleContext references/wikilinks/compiler data",
+      "description": {
+        "txt": "Checks theorem/proof div class/ID policy, consumes host-provided reference snapshots/resolutions, distinguishes cross-references from bibliography citations and checks citation keys. Wikilink status/canonical suggestions and TikZ compile-error findings consume host-provided resolutions/diagnostics; this module does not own a workspace index or run a TikZ compiler."
+      },
+      "title": "References, citations and host workspace context",
+      "kind": "subsystem",
+      "id": "project.authoring.references"
+    },
+    "project.authoring.resources": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/lint_authoring.py",
+          "src/flowmark/lint_rules.py"
+        ],
+        "entrypoints": [
+          "_resource_exists",
+          "_tex_missing_resource",
+          "_local_destination_finding",
+          "_pandoc_resource_findings"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+          "title": "src/flowmark/lint_authoring.py"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_rules.py",
+          "title": "src/flowmark/lint_rules.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "Filesystem search; Pandoc target IDs",
+      "description": {
+        "txt": "Checks Pandoc metadata/link targets and fragment IDs, and resolves static TeX input/include/graphics resources through document/project/pandoc-home/TEXINPUTS/graphicspath roots, including recursive roots and extension candidates. Records reads and misses for dependency consumers."
+      },
+      "title": "Local document and TeX resource resolution",
+      "kind": "subsystem",
+      "id": "project.authoring.resources"
+    },
+    "project.authoring.bibliography": {
+      "metadata": {
+        "sourcePaths": "src/flowmark/bibliography.py",
+        "state": "Persistent bibliography-key JSON; configured/source bibliography paths remain external inputs.",
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/bibliography.py",
+          "title": "src/flowmark/bibliography.py"
+        }
+      ],
+      "tags": [
+        "owned"
+      ],
+      "technology": "Pandoc CSL JSON; platformdirs; JSON cache",
+      "description": {
+        "txt": "Uses Pandoc reader selection by .bib/.bibtex/.json/.yaml/.ris extension to obtain CSL JSON IDs. Caches keys under the platform Flowmark cache directory using a path hash and source size/mtime invalidation."
+      },
+      "title": "Bibliography key reader and persistent cache",
+      "kind": "subsystem",
+      "id": "project.authoring.bibliography"
+    },
+    "project.authoring.command_index": {
+      "metadata": {
+        "sourcePaths": [
+          "src/flowmark/data/texstudio-command-index.json",
+          "devtools/update_texstudio_command_index.py"
+        ],
+        "ownership": "Generated external TeXstudio vocabulary plus repository-owned generation script; consumed by authoring rules."
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/data/texstudio-command-index.json",
+          "title": "src/flowmark/data/texstudio-command-index.json"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/devtools/update_texstudio_command_index.py",
+          "title": "devtools/update_texstudio_command_index.py"
+        }
+      ],
+      "tags": [
+        "upstream",
+        "generated"
+      ],
+      "technology": "Generated JSON; Git/CWL",
+      "description": {
+        "txt": "Runtime package/class command and include graph, generated from TeXstudio completion CWL files with upstream repository/commit provenance. The generator clones a pinned resolved HEAD and serializes sorted command data."
+      },
+      "title": "Generated TeXstudio vocabulary data",
+      "kind": "subsystem",
+      "id": "project.authoring.command_index"
+    },
+    "project.engineering.scaffolding": {
+      "metadata": {
+        "sourcePaths": [
+          ".specify/scripts/bash/common.sh",
+          ".specify/scripts/bash/setup-plan.sh",
+          ".specify/scripts/bash/markdown_sections.py"
+        ],
+        "ownership": "Repository-maintained implementation in inspected tree"
+      },
+      "style": {},
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/.specify/scripts/bash/common.sh",
+          "title": ".specify/scripts/bash/common.sh"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/.specify/scripts/bash/setup-plan.sh",
+          "title": ".specify/scripts/bash/setup-plan.sh"
+        },
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/.specify/scripts/bash/markdown_sections.py",
+          "title": ".specify/scripts/bash/markdown_sections.py"
+        }
+      ],
+      "tags": [
+        "build"
+      ],
+      "technology": "Bash; Python",
+      "description": {
+        "txt": "Bash tools create feature branches and resolve layered templates; Python applies named Markdown-section replacements. The scripts support development rather than document formatting at runtime."
+      },
+      "title": "Specification development scaffold",
+      "kind": "subsystem",
+      "id": "project.engineering.scaffolding"
+    }
+  },
+  "relations": {
+    "18cb23w": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/cli.py",
+          "title": "src/flowmark/cli.py:main and _resolve_files"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/cli.py:main and _resolve_files"
+      },
+      "source": {
+        "model": "project.interfaces.format_cli"
+      },
+      "target": {
+        "model": "project.configuration"
+      },
+      "id": "18cb23w",
+      "title": "Loads policy and resolves input files"
+    },
+    "g0jled": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/cli.py",
+          "title": "src/flowmark/cli.py:main"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/cli.py:main"
+      },
+      "source": {
+        "model": "project.interfaces.format_cli"
+      },
+      "target": {
+        "model": "project.formatting.workflow"
+      },
+      "id": "g0jled",
+      "title": "Formats resolved files with selected destination"
+    },
+    "18b897v": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/reformat_api.py",
+          "title": "src/flowmark/reformat_api.py:reformat_text_unchecked"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/reformat_api.py:reformat_text_unchecked"
+      },
+      "source": {
+        "model": "project.formatting.workflow"
+      },
+      "target": {
+        "model": "project.formatting.facade"
+      },
+      "id": "18b897v",
+      "title": "Formats Markdown body and preserves frontmatter"
+    },
+    "cl4114": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/markdown_filling.py",
+          "title": "src/flowmark/linewrapping/markdown_filling.py:format_markdown"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/linewrapping/markdown_filling.py:format_markdown"
+      },
+      "source": {
+        "model": "project.formatting.facade"
+      },
+      "target": {
+        "model": "project.formatting.edits"
+      },
+      "id": "cl4114",
+      "title": "Runs sourced edits"
+    },
+    "yo0ihs": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+          "title": "src/flowmark/pandoc_source.py:format_sourced_markdown"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/pandoc_source.py:format_sourced_markdown"
+      },
+      "source": {
+        "model": "project.formatting.edits"
+      },
+      "target": {
+        "model": "project.formatting.paragraphs"
+      },
+      "id": "yo0ihs",
+      "title": "Wraps positioned prose regions"
+    },
+    "1jortf4": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+          "title": "src/flowmark/pandoc_source.py:format_sourced_markdown"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/pandoc_source.py:format_sourced_markdown"
+      },
+      "source": {
+        "model": "project.formatting.edits"
+      },
+      "target": {
+        "model": "project.formatting.structure"
+      },
+      "id": "1jortf4",
+      "title": "Normalizes sourced structural layout"
+    },
+    "u3c75k": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+          "title": "src/flowmark/pandoc_source.py:paragraph_wrappers and wrap_plain_paragraphs"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/pandoc_source.py:paragraph_wrappers and wrap_plain_paragraphs"
+      },
+      "source": {
+        "model": "project.formatting.paragraphs"
+      },
+      "target": {
+        "model": "project.wrapping.lines"
+      },
+      "id": "u3c75k",
+      "title": "Uses sentence/width wrapper callbacks"
+    },
+    "1soy8cz": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+          "title": "src/flowmark/pandoc_source.py:apply_sourced_smart_quotes and apply_sourced_ellipses"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/pandoc_source.py:apply_sourced_smart_quotes and apply_sourced_ellipses"
+      },
+      "source": {
+        "model": "project.formatting.edits"
+      },
+      "target": {
+        "model": "project.wrapping.typography"
+      },
+      "id": "1soy8cz",
+      "title": "Transforms eligible sourced prose"
+    },
+    "1yhn0wg": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/line_wrappers.py",
+          "title": "src/flowmark/linewrapping/line_wrappers.py"
+        }
+      ],
+      "metadata": {
+        "evidence": [
+          "src/flowmark/linewrapping/line_wrappers.py",
+          "src/flowmark/linewrapping/text_wrapping.py"
+        ]
+      },
+      "source": {
+        "model": "project.wrapping.lines"
+      },
+      "target": {
+        "model": "project.wrapping.atoms"
+      },
+      "id": "1yhn0wg",
+      "title": "Keeps template spans whole"
+    },
+    "1l474dg": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/reformat_api.py",
+          "title": "src/flowmark/reformat_api.py:reformat_text"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/reformat_api.py:reformat_text"
+      },
+      "source": {
+        "model": "project.formatting.workflow"
+      },
+      "target": {
+        "model": "project.formatting.verification"
+      },
+      "id": "1l474dg",
+      "title": "Checks changed Markdown before return/write"
+    },
+    "ukabzk": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+          "title": "src/flowmark/pandoc_source.py"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/pandoc_source.py"
+      },
+      "source": {
+        "model": "project.formatting.edits"
+      },
+      "target": {
+        "model": "project.syntax"
+      },
+      "id": "ukabzk",
+      "title": "Locates current source nodes and positions"
+    },
+    "pgs58l": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_verify.py",
+          "title": "src/flowmark/pandoc_verify.py:_body_blocks"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/pandoc_verify.py:_body_blocks"
+      },
+      "source": {
+        "model": "project.formatting.verification"
+      },
+      "target": {
+        "model": "project.syntax"
+      },
+      "id": "pgs58l",
+      "title": "Parses paired documents under canonical dialect"
+    },
+    "1od4ers": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_reader.py",
+          "title": "src/flowmark/pandoc_reader.py:run_pandoc_reader"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/pandoc_reader.py:run_pandoc_reader"
+      },
+      "source": {
+        "model": "project.syntax"
+      },
+      "target": {
+        "model": "pandoc"
+      },
+      "id": "1od4ers",
+      "title": "Invokes bounded reader with selected extensions"
+    },
+    "1bgk5t8": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_cli.py",
+          "title": "src/flowmark/lint_cli.py:_config_for and _resolve_files"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint_cli.py:_config_for and _resolve_files"
+      },
+      "source": {
+        "model": "project.interfaces.lint_cli"
+      },
+      "target": {
+        "model": "project.configuration"
+      },
+      "id": "1bgk5t8",
+      "title": "Resolves per-file lint configuration"
+    },
+    "1xmhfkv": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_cli.py",
+          "title": "src/flowmark/lint_cli.py:_run"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint_cli.py:_run"
+      },
+      "source": {
+        "model": "project.interfaces.lint_cli"
+      },
+      "target": {
+        "model": "project.linting.workflow"
+      },
+      "id": "1xmhfkv",
+      "title": "Runs lint or iterative fixes"
+    },
+    "l7cnxe": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint.py",
+          "title": "src/flowmark/lint.py:lint_text"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint.py:lint_text"
+      },
+      "source": {
+        "model": "project.linting.workflow"
+      },
+      "target": {
+        "model": "project.syntax"
+      },
+      "id": "l7cnxe",
+      "title": "Reads exact text and parser diagnostics"
+    },
+    "svdk4u": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint.py",
+          "title": "src/flowmark/lint.py:_registry and lint_text"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint.py:_registry and lint_text"
+      },
+      "source": {
+        "model": "project.linting.workflow"
+      },
+      "target": {
+        "model": "project.linting.registry"
+      },
+      "id": "svdk4u",
+      "title": "Builds registry and runs enabled callbacks"
+    },
+    "domuge": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_engine.py",
+          "title": "src/flowmark/lint_engine.py:load_installed_lint_plugins and load_lint_plugins"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint_engine.py:load_installed_lint_plugins and load_lint_plugins"
+      },
+      "source": {
+        "model": "project.linting.registry"
+      },
+      "target": {
+        "model": "plugins"
+      },
+      "id": "domuge",
+      "title": "Loads and executes rule registration"
+    },
+    "1lojojw": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint.py",
+          "title": "src/flowmark/lint.py:_registry"
+        }
+      ],
+      "metadata": {
+        "evidence": [
+          "src/flowmark/lint.py:_registry",
+          "src/flowmark/lint_rules.py:register_builtin_rules"
+        ]
+      },
+      "source": {
+        "model": "project.linting.workflow"
+      },
+      "target": {
+        "model": "project.linting.structure"
+      },
+      "id": "1lojojw",
+      "title": "Registers core semantic checks"
+    },
+    "uvjja8": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_rules.py",
+          "title": "src/flowmark/lint_rules.py:lint_rule_findings"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint_rules.py:lint_rule_findings"
+      },
+      "source": {
+        "model": "project.linting.structure"
+      },
+      "target": {
+        "model": "project.linting.math_style"
+      },
+      "id": "uvjja8",
+      "title": "Shares protected source analysis and emits policy findings"
+    },
+    "1ly52cf": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint.py",
+          "title": "src/flowmark/lint.py:_registry"
+        }
+      ],
+      "metadata": {
+        "evidence": [
+          "src/flowmark/lint.py:_registry",
+          "src/flowmark/lint_authoring.py:register_authoring_rules"
+        ]
+      },
+      "source": {
+        "model": "project.linting.workflow"
+      },
+      "target": {
+        "model": "project.authoring.vocabulary"
+      },
+      "id": "1ly52cf",
+      "title": "Registers TeX command/inventory checks"
+    },
+    "1fugm9v": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+          "title": "src/flowmark/lint_authoring.py:_load_texstudio_index"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint_authoring.py:_load_texstudio_index"
+      },
+      "source": {
+        "model": "project.authoring.vocabulary"
+      },
+      "target": {
+        "model": "project.authoring.command_index"
+      },
+      "id": "1fugm9v",
+      "title": "Loads command/include graph"
+    },
+    "n1578x": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/devtools/update_texstudio_command_index.py",
+          "title": "devtools/update_texstudio_command_index.py:main"
+        }
+      ],
+      "metadata": {
+        "evidence": "devtools/update_texstudio_command_index.py:main"
+      },
+      "source": {
+        "model": "project.authoring.command_index"
+      },
+      "target": {
+        "model": "texstudio"
+      },
+      "id": "n1578x",
+      "title": "Regenerates data from resolved upstream commit"
+    },
+    "uf5fe2": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+          "title": "src/flowmark/lint_authoring.py:_user_macro_candidates and _semantic_macro_arity"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint_authoring.py:_user_macro_candidates and _semantic_macro_arity"
+      },
+      "source": {
+        "model": "project.authoring.macros"
+      },
+      "target": {
+        "model": "project.authoring.vocabulary"
+      },
+      "id": "uf5fe2",
+      "title": "Uses configured macro definitions and active commands"
+    },
+    "1meqrri": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+          "title": "src/flowmark/lint_authoring.py:_citation_keys"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint_authoring.py:_citation_keys"
+      },
+      "source": {
+        "model": "project.authoring.references"
+      },
+      "target": {
+        "model": "project.authoring.bibliography"
+      },
+      "id": "1meqrri",
+      "title": "Resolves bibliographic citation keys"
+    },
+    "1rsutk9": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/bibliography.py",
+          "title": "src/flowmark/bibliography.py:_read_keys"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/bibliography.py:_read_keys"
+      },
+      "source": {
+        "model": "project.authoring.bibliography"
+      },
+      "target": {
+        "model": "pandoc"
+      },
+      "id": "1rsutk9",
+      "title": "Converts bibliography to CSL JSON"
+    },
+    "nnokvl": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+          "title": "src/flowmark/lint_authoring.py:_snapshot_rule_findings, _wikilink_findings and _tikz_compile_errors"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint_authoring.py:_snapshot_rule_findings, _wikilink_findings and _tikz_compile_errors"
+      },
+      "source": {
+        "model": "host"
+      },
+      "target": {
+        "model": "project.authoring.references"
+      },
+      "id": "nnokvl",
+      "title": "Supplies workspace resolutions and compiler diagnostics"
+    },
+    "b7a7u7": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_cli.py",
+          "title": "src/flowmark/lint_cli.py:_context and _run"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint_cli.py:_context and _run"
+      },
+      "source": {
+        "model": "host"
+      },
+      "target": {
+        "model": "project.interfaces.lint_cli"
+      },
+      "id": "b7a7u7",
+      "title": "Supplies context and consumes JSON diagnostics"
+    },
+    "1b4v24g": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+          "title": "src/flowmark/lint_authoring.py:_resource_exists"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint_authoring.py:_resource_exists"
+      },
+      "source": {
+        "model": "project.authoring.resources"
+      },
+      "target": {
+        "model": "project.dependencies"
+      },
+      "id": "1b4v24g",
+      "title": "Records paths/search roots including misses"
+    },
+    "1ribf78": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+          "title": "src/flowmark/lint_authoring.py:_macro_source_files"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint_authoring.py:_macro_source_files"
+      },
+      "source": {
+        "model": "project.authoring.vocabulary"
+      },
+      "target": {
+        "model": "project.dependencies"
+      },
+      "id": "1ribf78",
+      "title": "Records macro sources and search patterns"
+    },
+    "4pfwok": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/config.py",
+          "title": "src/flowmark/config.py"
+        }
+      ],
+      "metadata": {
+        "evidence": [
+          "src/flowmark/config.py",
+          "src/flowmark/lint_cli.py:_resolve_files"
+        ]
+      },
+      "source": {
+        "model": "project.configuration"
+      },
+      "target": {
+        "model": "project.dependencies"
+      },
+      "id": "4pfwok",
+      "title": "Records config and discovery probes"
+    },
+    "1z0qzyx": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_cli.py",
+          "title": "src/flowmark/lint_cli.py:main"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/lint_cli.py:main"
+      },
+      "source": {
+        "model": "project.interfaces.lint_cli"
+      },
+      "target": {
+        "model": "project.dependencies"
+      },
+      "id": "1z0qzyx",
+      "title": "Scopes collection and writes depfile"
+    },
+    "1f2p2fz": {
+      "links": [
+        {
+          "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/cli.py",
+          "title": "src/flowmark/cli.py:main"
+        }
+      ],
+      "metadata": {
+        "evidence": "src/flowmark/cli.py:main"
+      },
+      "source": {
+        "model": "project.interfaces.format_cli"
+      },
+      "target": {
+        "model": "project.skill_delivery"
+      },
+      "id": "1f2p2fz",
+      "title": "Displays or installs packaged skill"
+    }
+  },
+  "globals": {
+    "predicates": {},
+    "dynamicPredicates": {},
+    "styles": {}
+  },
+  "views": {
+    "index": {
+      "_type": "element",
+      "tags": null,
+      "links": null,
+      "_stage": "computed",
+      "sourcePath": "model.c4",
+      "description": null,
+      "title": "Repository and external boundaries",
+      "id": "index",
+      "autoLayout": {
+        "direction": "TB"
+      },
+      "edges": [
+        {
+          "id": "1p0hqyw",
+          "parent": null,
+          "source": "project",
+          "target": "pandoc",
+          "label": "[...]",
+          "relations": [
+            "1od4ers",
+            "1rsutk9"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "pkl33z",
+          "parent": null,
+          "source": "host",
+          "target": "project",
+          "label": "[...]",
+          "relations": [
+            "nnokvl",
+            "b7a7u7"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "gtd24l",
+          "parent": null,
+          "source": "project",
+          "target": "plugins",
+          "label": "Loads and executes rule registration",
+          "relations": [
+            "domuge"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "uag5ba",
+          "parent": null,
+          "source": "project",
+          "target": "texstudio",
+          "label": "Regenerates data from resolved upstream commit",
+          "relations": [
+            "n1578x"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        }
+      ],
+      "nodes": [
+        {
+          "id": "host",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [
+            "pkl33z"
+          ],
+          "title": "Editor or CLI integration context",
+          "modelRef": "host",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "May supply macro policy, workspace reference/wikilink resolutions and TikZ compiler diagnostics and consume dependency/diagnostic JSON."
+          },
+          "tags": [
+            "external"
+          ],
+          "metadata": {
+            "ownership": "External dependency; implementation is outside this repository"
+          },
+          "technology": "Python options or JSON context file",
+          "kind": "actor"
+        },
+        {
+          "id": "project",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "pkl33z"
+          ],
+          "outEdges": [
+            "1p0hqyw",
+            "gtd24l",
+            "uag5ba"
+          ],
+          "title": "Pandoc Flowmark",
+          "modelRef": "project",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "A Markdown/plaintext formatter and editor-neutral linter. The formatter rewrites authored source using positions from a configured Pandoc reader and checks parsed meaning before writes. The linter runs named syntax, mathematical-authoring, bibliography, resource and workspace-context rules, returns ranged diagnostics/suggestions, and optionally applies explicit machine fixes."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "pyproject.toml",
+              "src/flowmark/cli.py",
+              "src/flowmark/lint_cli.py",
+              "src/flowmark/__init__.py"
+            ],
+            "ownership": "GitHub identifies this as a fork of jlevy/flowmark, and pyproject.toml retains Joshua Levy as author. The inherited public formatting/file-discovery/line-wrapping/typography/skill surface remains part of the application. This inspected fork integrates source-position Pandoc formatting, verification and a standalone lint/plugin/context system. All tracked implementation is maintained here; inherited areas are identified without asserting an uninspected merge-base diff. The TeXstudio vocabulary is generated from an external completion corpus with a recorded upstream commit.",
+            "sourceRevision": "3543acc8d00f94a51d049e862bb3d96dc69bb7cc"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/pyproject.toml",
+              "title": "pyproject.toml"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/cli.py",
+              "title": "src/flowmark/cli.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_cli.py",
+              "title": "src/flowmark/lint_cli.py"
+            }
+          ],
+          "technology": "Python; Pandoc JSON/source positions; TOML; CLI",
+          "kind": "repository",
+          "navigateTo": "subsystems"
+        },
+        {
+          "id": "pandoc",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "1p0hqyw"
+          ],
+          "outEdges": [],
+          "title": "Configured source-position Pandoc",
+          "modelRef": "pandoc",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Owns Markdown grammar, custom flowmark_tags/sourcepos extensions, JSON AST and bibliography-to-CSL reading."
+          },
+          "tags": [
+            "external"
+          ],
+          "metadata": {
+            "ownership": "External dependency; implementation is outside this repository"
+          },
+          "technology": "stdin/stdout subprocess JSON",
+          "kind": "externalProcess"
+        },
+        {
+          "id": "plugins",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "gtd24l"
+          ],
+          "outEdges": [],
+          "title": "Installed/configured lint plugins",
+          "modelRef": "plugins",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Registers additional Python rule callbacks in the current interpreter."
+          },
+          "tags": [
+            "external"
+          ],
+          "metadata": {
+            "ownership": "External dependency; implementation is outside this repository"
+          },
+          "technology": "entrypoints; module import; file exec",
+          "kind": "externalProcess"
+        },
+        {
+          "id": "texstudio",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "uag5ba"
+          ],
+          "outEdges": [],
+          "title": "TeXstudio completion repository",
+          "modelRef": "texstudio",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Owns upstream CWL vocabulary consumed only by the explicit generation tool."
+          },
+          "tags": [
+            "external"
+          ],
+          "metadata": {
+            "ownership": "External dependency; implementation is outside this repository"
+          },
+          "technology": "Git checkout of completion/*.cwl",
+          "kind": "externalService"
+        }
+      ],
+      "hash": "qUp4hsvwKg2HMBFUTBGSi_QxKU6ewEF1Mtpft1k4M9I"
+    },
+    "subsystems": {
+      "_type": "element",
+      "tags": null,
+      "links": null,
+      "viewOf": "project",
+      "_stage": "computed",
+      "sourcePath": "model.c4",
+      "description": null,
+      "title": "Major subsystems",
+      "id": "subsystems",
+      "autoLayout": {
+        "direction": "TB"
+      },
+      "edges": [
+        {
+          "id": "ic3zbg",
+          "parent": null,
+          "source": "project.interfaces",
+          "target": "project.configuration",
+          "label": "[...]",
+          "relations": [
+            "18cb23w",
+            "1bgk5t8"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "k73t7v",
+          "parent": null,
+          "source": "project.interfaces",
+          "target": "project.formatting",
+          "label": "Formats resolved files with selected destination",
+          "relations": [
+            "g0jled"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "107i4jd",
+          "parent": null,
+          "source": "project.formatting",
+          "target": "project.wrapping",
+          "label": "[...]",
+          "relations": [
+            "u3c75k",
+            "1soy8cz"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "107urw4",
+          "parent": null,
+          "source": "project.formatting",
+          "target": "project.syntax",
+          "label": "[...]",
+          "relations": [
+            "ukabzk",
+            "pgs58l"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "azllkz",
+          "parent": null,
+          "source": "project.interfaces",
+          "target": "project.linting",
+          "label": "Runs lint or iterative fixes",
+          "relations": [
+            "1xmhfkv"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "7tov3w",
+          "parent": null,
+          "source": "project.linting",
+          "target": "project.syntax",
+          "label": "Reads exact text and parser diagnostics",
+          "relations": [
+            "l7cnxe"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "782znk",
+          "parent": null,
+          "source": "project.linting",
+          "target": "project.authoring",
+          "label": "Registers TeX command/inventory checks",
+          "relations": [
+            "1ly52cf"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "szvqk5",
+          "parent": null,
+          "source": "project.interfaces",
+          "target": "project.dependencies",
+          "label": "Scopes collection and writes depfile",
+          "relations": [
+            "1z0qzyx"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "agkj7",
+          "parent": null,
+          "source": "project.configuration",
+          "target": "project.dependencies",
+          "label": "Records config and discovery probes",
+          "relations": [
+            "4pfwok"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "130glsm",
+          "parent": null,
+          "source": "project.authoring",
+          "target": "project.dependencies",
+          "label": "[...]",
+          "relations": [
+            "1b4v24g",
+            "1ribf78"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "1jddfe6",
+          "parent": null,
+          "source": "project.interfaces",
+          "target": "project.skill_delivery",
+          "label": "Displays or installs packaged skill",
+          "relations": [
+            "1f2p2fz"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        }
+      ],
+      "nodes": [
+        {
+          "id": "project.interfaces",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [
+            "ic3zbg",
+            "k73t7v",
+            "azllkz",
+            "szvqk5",
+            "1jddfe6"
+          ],
+          "title": "Commands and public Python API",
+          "modelRef": "project.interfaces",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "CLI and importable entrypoints compose common formatting/lint implementations."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/cli.py",
+              "src/flowmark/lint_cli.py",
+              "src/flowmark/__init__.py"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/cli.py",
+              "title": "src/flowmark/cli.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_cli.py",
+              "title": "src/flowmark/lint_cli.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/__init__.py",
+              "title": "src/flowmark/__init__.py"
+            }
+          ],
+          "technology": "Python argparse; library API",
+          "kind": "application"
+        },
+        {
+          "id": "project.configuration",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "ic3zbg"
+          ],
+          "outEdges": [
+            "agkj7"
+          ],
+          "title": "TOML policy and file discovery",
+          "modelRef": "project.configuration",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Finds the nearest .flowmark.toml/flowmark.toml/pyproject configuration, validates formatting and lint sections, and resolves explicit files, directory walks and globs with pathspec ignore/include/exclude/size policy and optional dependency observers."
+          },
+          "tags": [
+            "upstream",
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/config.py",
+              "src/flowmark/file_resolver/resolver.py",
+              "src/flowmark/file_resolver/gitignore.py"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/config.py",
+              "title": "src/flowmark/config.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/file_resolver/resolver.py",
+              "title": "src/flowmark/file_resolver/resolver.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/file_resolver/gitignore.py",
+              "title": "src/flowmark/file_resolver/gitignore.py"
+            }
+          ],
+          "technology": "tomllib; pathspec; os.walk",
+          "kind": "library"
+        },
+        {
+          "id": "project.formatting",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "k73t7v"
+          ],
+          "outEdges": [
+            "107i4jd",
+            "107urw4"
+          ],
+          "title": "Checked source formatting",
+          "modelRef": "project.formatting",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Coordinates malformed-input refusal, position-based edits, line wrapping and semantic comparison before emitting or replacing document text."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/reformat_api.py",
+              "src/flowmark/pandoc_source.py"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/reformat_api.py",
+              "title": "src/flowmark/reformat_api.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+              "title": "src/flowmark/pandoc_source.py"
+            }
+          ],
+          "technology": "Python; Pandoc AST",
+          "kind": "library"
+        },
+        {
+          "id": "project.linting",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "azllkz"
+          ],
+          "outEdges": [
+            "7tov3w",
+            "782znk"
+          ],
+          "title": "Editor-neutral diagnostics and rule execution",
+          "modelRef": "project.linting",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Runs a shared rule registry over parsed source/context and optionally applies explicitly supplied fixes."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/lint.py",
+              "src/flowmark/lint_engine.py"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint.py",
+              "title": "src/flowmark/lint.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_engine.py",
+              "title": "src/flowmark/lint_engine.py"
+            }
+          ],
+          "technology": "Python rule callbacks; ranged JSON diagnostics",
+          "kind": "library",
+          "navigateTo": "lintflow"
+        },
+        {
+          "id": "project.skill_delivery",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "1jddfe6"
+          ],
+          "outEdges": [],
+          "title": "Agent skill/resource delivery",
+          "modelRef": "project.skill_delivery",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Reads packaged skill guidance, displays repository documentation when available and installs a skill file under the configured agent base. This is an explicit CLI filesystem action, separate from formatting/linting."
+          },
+          "tags": [
+            "upstream",
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/skill.py",
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/skill.py",
+              "title": "src/flowmark/skill.py"
+            }
+          ],
+          "technology": "importlib.resources; filesystem",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.wrapping",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "107i4jd"
+          ],
+          "outEdges": [],
+          "title": "Reusable text, token and typography utilities",
+          "modelRef": "project.wrapping",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Inherited-style reusable wrapping surface remains active under the source-aware Markdown implementation."
+          },
+          "tags": [
+            "upstream",
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/linewrapping/line_wrappers.py",
+              "src/flowmark/atomic_spans.py"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/line_wrappers.py",
+              "title": "src/flowmark/linewrapping/line_wrappers.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/atomic_spans.py",
+              "title": "src/flowmark/atomic_spans.py"
+            }
+          ],
+          "technology": "Python strings/regex",
+          "kind": "library",
+          "navigateTo": "wrapflow"
+        },
+        {
+          "id": "project.syntax",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "107urw4",
+            "7tov3w"
+          ],
+          "outEdges": [],
+          "title": "Pandoc reader, source coordinates and AST access",
+          "modelRef": "project.syntax",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Finds FLOWMARK_PANDOC or pandoc-flowmark, invokes the canonical dialect with time/GHC-heap bounds, caches JSON/located reads, converts tab-expanded source positions to character offsets and exposes read-only AST/link helpers. Lint parsing uses the related dialect with native_divs disabled and parses stderr diagnostics."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/pandoc_reader.py",
+              "src/flowmark/pandoc_dialect.py",
+              "src/flowmark/pandoc_lint.py",
+              "src/flowmark/markdown_ast.py"
+            ],
+            "state": "Reader JSON and located-node caches are process-local LRU caches with maxsize 32.",
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_reader.py",
+              "title": "src/flowmark/pandoc_reader.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_dialect.py",
+              "title": "src/flowmark/pandoc_dialect.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_lint.py",
+              "title": "src/flowmark/pandoc_lint.py"
+            }
+          ],
+          "technology": "Pandoc subprocess; JSON; sourcepos",
+          "kind": "library"
+        },
+        {
+          "id": "project.authoring",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "782znk"
+          ],
+          "outEdges": [
+            "130glsm"
+          ],
+          "title": "Context-aware authoring checks",
+          "modelRef": "project.authoring",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Separates TeX vocabulary/macros, external resources, bibliography and host-supplied workspace/compilation context within lint_authoring.py."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/lint_authoring.py",
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+              "title": "src/flowmark/lint_authoring.py"
+            }
+          ],
+          "technology": "RuleContext data; filesystem; Pandoc",
+          "kind": "library",
+          "navigateTo": "contextflow"
+        },
+        {
+          "id": "project.dependencies",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "szvqk5",
+            "agkj7",
+            "130glsm"
+          ],
+          "outEdges": [],
+          "title": "Run-scoped dependency recorder",
+          "modelRef": "project.dependencies",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "ContextVar-scoped collector records exact paths, recursive roots, globs and root/pattern pairs before reads or existence probes, including misses. Writes deterministic versioned JSON separately from diagnostics so an editor can track invalidation inputs."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/lint_dependencies.py",
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_dependencies.py",
+              "title": "src/flowmark/lint_dependencies.py"
+            }
+          ],
+          "technology": "ContextVar; JSON depfile",
+          "kind": "library"
+        },
+        {
+          "id": "project.engineering",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [],
+          "title": "Build, tests, benchmarks and integration tooling",
+          "modelRef": "project.engineering",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Hatch/uv dynamic packaging, test/golden fixtures, CI/publish configuration, benchmarks and README generation; lint tooling delegates Ruff to external central QC. Development hooks configure GitHub CLI availability; .envrc and editor/tool configs are tracked integration inputs."
+          },
+          "tags": [
+            "test",
+            "build"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "pyproject.toml",
+              "devtools/lint.py",
+              "devtools/benchmark.py",
+              "scripts/check-golden-coverage.sh"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/pyproject.toml",
+              "title": "pyproject.toml"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/devtools/lint.py",
+              "title": "devtools/lint.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/devtools/benchmark.py",
+              "title": "devtools/benchmark.py"
+            }
+          ],
+          "technology": "Hatch; uv; pytest; tryscript; GitHub Actions",
+          "kind": "subsystem"
+        }
+      ],
+      "hash": "R6FrxX36SPREBAXsn0DTgX5IkjkjS3dlzU4jvWhgCXw"
+    },
+    "formatflow": {
+      "_type": "element",
+      "tags": null,
+      "links": null,
+      "_stage": "computed",
+      "sourcePath": "model.c4",
+      "description": null,
+      "title": "Source formatting and semantic verification",
+      "id": "formatflow",
+      "autoLayout": {
+        "direction": "TB"
+      },
+      "edges": [
+        {
+          "id": "8766rc",
+          "parent": "project",
+          "source": "project.interfaces.format_cli",
+          "target": "project.configuration",
+          "label": "Loads policy and resolves input files",
+          "relations": [
+            "18cb23w"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "u2c4aq",
+          "parent": "project",
+          "source": "project.interfaces.format_cli",
+          "target": "project.formatting.workflow",
+          "label": "Formats resolved files with selected destination",
+          "relations": [
+            "g0jled"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "fjjs71",
+          "parent": "project.formatting",
+          "source": "project.formatting.workflow",
+          "target": "project.formatting.facade",
+          "label": "Formats Markdown body and preserves frontmatter",
+          "relations": [
+            "18b897v"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "1j8l5c1",
+          "parent": "project.formatting",
+          "source": "project.formatting.facade",
+          "target": "project.formatting.edits",
+          "label": "Runs sourced edits",
+          "relations": [
+            "cl4114"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "v92i2g",
+          "parent": "project.formatting",
+          "source": "project.formatting.edits",
+          "target": "project.formatting.paragraphs",
+          "label": "Wraps positioned prose regions",
+          "relations": [
+            "yo0ihs"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "zbo1e8",
+          "parent": "project.formatting",
+          "source": "project.formatting.edits",
+          "target": "project.formatting.structure",
+          "label": "Normalizes sourced structural layout",
+          "relations": [
+            "1jortf4"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "1bdzy2o",
+          "parent": "project.formatting",
+          "source": "project.formatting.workflow",
+          "target": "project.formatting.verification",
+          "label": "Checks changed Markdown before return/write",
+          "relations": [
+            "1l474dg"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "1nfxhqt",
+          "parent": "project",
+          "source": "project.formatting.edits",
+          "target": "project.syntax",
+          "label": "Locates current source nodes and positions",
+          "relations": [
+            "ukabzk"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "e7ex2b",
+          "parent": "project",
+          "source": "project.formatting.verification",
+          "target": "project.syntax",
+          "label": "Parses paired documents under canonical dialect",
+          "relations": [
+            "pgs58l"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "wpui27",
+          "parent": null,
+          "source": "project.syntax",
+          "target": "pandoc",
+          "label": "Invokes bounded reader with selected extensions",
+          "relations": [
+            "1od4ers"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        }
+      ],
+      "nodes": [
+        {
+          "id": "project",
+          "parent": null,
+          "level": 0,
+          "children": [
+            "project.interfaces",
+            "project.configuration",
+            "project.formatting",
+            "project.syntax"
+          ],
+          "inEdges": [],
+          "outEdges": [
+            "wpui27"
+          ],
+          "title": "Pandoc Flowmark",
+          "modelRef": "project",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "A Markdown/plaintext formatter and editor-neutral linter. The formatter rewrites authored source using positions from a configured Pandoc reader and checks parsed meaning before writes. The linter runs named syntax, mathematical-authoring, bibliography, resource and workspace-context rules, returns ranged diagnostics/suggestions, and optionally applies explicit machine fixes."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "pyproject.toml",
+              "src/flowmark/cli.py",
+              "src/flowmark/lint_cli.py",
+              "src/flowmark/__init__.py"
+            ],
+            "ownership": "GitHub identifies this as a fork of jlevy/flowmark, and pyproject.toml retains Joshua Levy as author. The inherited public formatting/file-discovery/line-wrapping/typography/skill surface remains part of the application. This inspected fork integrates source-position Pandoc formatting, verification and a standalone lint/plugin/context system. All tracked implementation is maintained here; inherited areas are identified without asserting an uninspected merge-base diff. The TeXstudio vocabulary is generated from an external completion corpus with a recorded upstream commit.",
+            "sourceRevision": "3543acc8d00f94a51d049e862bb3d96dc69bb7cc"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/pyproject.toml",
+              "title": "pyproject.toml"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/cli.py",
+              "title": "src/flowmark/cli.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_cli.py",
+              "title": "src/flowmark/lint_cli.py"
+            }
+          ],
+          "technology": "Python; Pandoc JSON/source positions; TOML; CLI",
+          "kind": "repository",
+          "depth": 2,
+          "navigateTo": "subsystems"
+        },
+        {
+          "id": "project.interfaces",
+          "parent": "project",
+          "level": 1,
+          "children": [
+            "project.interfaces.format_cli"
+          ],
+          "inEdges": [],
+          "outEdges": [
+            "8766rc",
+            "u2c4aq"
+          ],
+          "title": "Commands and public Python API",
+          "modelRef": "project.interfaces",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "CLI and importable entrypoints compose common formatting/lint implementations."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/cli.py",
+              "src/flowmark/lint_cli.py",
+              "src/flowmark/__init__.py"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/cli.py",
+              "title": "src/flowmark/cli.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_cli.py",
+              "title": "src/flowmark/lint_cli.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/__init__.py",
+              "title": "src/flowmark/__init__.py"
+            }
+          ],
+          "technology": "Python argparse; library API",
+          "kind": "application",
+          "depth": 1
+        },
+        {
+          "id": "project.interfaces.format_cli",
+          "parent": "project.interfaces",
+          "level": 2,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [
+            "8766rc",
+            "u2c4aq"
+          ],
+          "title": "Formatting command and public facade",
+          "modelRef": "project.interfaces.format_cli",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Parses formatting/destination/file-discovery flags, applies built-in < auto < config < explicit-flag precedence, supports stdin and batch processing, reports refused inputs and exposes formatter/AST/tokenization APIs from the package."
+          },
+          "tags": [
+            "upstream",
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/cli.py",
+              "src/flowmark/__init__.py"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/cli.py",
+              "title": "src/flowmark/cli.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/__init__.py",
+              "title": "src/flowmark/__init__.py"
+            }
+          ],
+          "technology": "argparse; Python exports",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.configuration",
+          "parent": "project",
+          "level": 1,
+          "children": [],
+          "inEdges": [
+            "8766rc"
+          ],
+          "outEdges": [],
+          "title": "TOML policy and file discovery",
+          "modelRef": "project.configuration",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Finds the nearest .flowmark.toml/flowmark.toml/pyproject configuration, validates formatting and lint sections, and resolves explicit files, directory walks and globs with pathspec ignore/include/exclude/size policy and optional dependency observers."
+          },
+          "tags": [
+            "upstream",
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/config.py",
+              "src/flowmark/file_resolver/resolver.py",
+              "src/flowmark/file_resolver/gitignore.py"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/config.py",
+              "title": "src/flowmark/config.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/file_resolver/resolver.py",
+              "title": "src/flowmark/file_resolver/resolver.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/file_resolver/gitignore.py",
+              "title": "src/flowmark/file_resolver/gitignore.py"
+            }
+          ],
+          "technology": "tomllib; pathspec; os.walk",
+          "kind": "library"
+        },
+        {
+          "id": "project.formatting",
+          "parent": "project",
+          "level": 1,
+          "children": [
+            "project.formatting.workflow",
+            "project.formatting.facade",
+            "project.formatting.verification",
+            "project.formatting.edits",
+            "project.formatting.paragraphs",
+            "project.formatting.structure"
+          ],
+          "inEdges": [
+            "u2c4aq"
+          ],
+          "outEdges": [
+            "1nfxhqt",
+            "e7ex2b"
+          ],
+          "title": "Checked source formatting",
+          "modelRef": "project.formatting",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Coordinates malformed-input refusal, position-based edits, line wrapping and semantic comparison before emitting or replacing document text."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/reformat_api.py",
+              "src/flowmark/pandoc_source.py"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/reformat_api.py",
+              "title": "src/flowmark/reformat_api.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+              "title": "src/flowmark/pandoc_source.py"
+            }
+          ],
+          "technology": "Python; Pandoc AST",
+          "kind": "library",
+          "depth": 1
+        },
+        {
+          "id": "project.formatting.workflow",
+          "parent": "project.formatting",
+          "level": 2,
+          "children": [],
+          "inEdges": [
+            "u2c4aq"
+          ],
+          "outEdges": [
+            "fjjs71",
+            "1bdzy2o"
+          ],
+          "title": "Formatting, refusal and file destinations",
+          "modelRef": "project.formatting.workflow",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Separates plaintext from Markdown, preserves frontmatter, rejects unclosed fences/rejected-math/dropped-table-cell cases, formats source and verifies changed Markdown. Writes happen after formatting succeeds, through strif atomic_output_file for named/in-place destinations; batch refusals leave those files unchanged and increment failure status."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/reformat_api.py",
+              "src/flowmark/preflight.py"
+            ],
+            "entrypoints": [
+              "reformat_text",
+              "reformat_text_unchecked",
+              "reformat_file",
+              "reformat_files"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/reformat_api.py",
+              "title": "src/flowmark/reformat_api.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/preflight.py",
+              "title": "src/flowmark/preflight.py"
+            }
+          ],
+          "technology": "Python; atomic file replacement",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.formatting.facade",
+          "parent": "project.formatting",
+          "level": 2,
+          "children": [],
+          "inEdges": [
+            "fjjs71"
+          ],
+          "outEdges": [
+            "1j8l5c1"
+          ],
+          "title": "Markdown document/options and frontmatter facade",
+          "modelRef": "project.formatting.facade",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Defines typed wrap/pass/list-spacing choices, splits/rejoins leading YAML frontmatter, provides a sourced parse/render object and normalizes blank edges/final newline around the source-edit pipeline."
+          },
+          "tags": [
+            "upstream",
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/formats/flowmark_markdown.py",
+              "src/flowmark/linewrapping/markdown_filling.py"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/formats/flowmark_markdown.py",
+              "title": "src/flowmark/formats/flowmark_markdown.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/markdown_filling.py",
+              "title": "src/flowmark/linewrapping/markdown_filling.py"
+            }
+          ],
+          "technology": "Dataclasses; source text; Pandoc",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.formatting.verification",
+          "parent": "project.formatting",
+          "level": 2,
+          "children": [],
+          "inEdges": [
+            "1bdzy2o"
+          ],
+          "outEdges": [
+            "e7ex2b"
+          ],
+          "title": "Meaning comparison gate",
+          "modelRef": "project.formatting.verification",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Parses before/after body trees concurrently, canonicalizes declared whitespace/math spelling differences and tries the finite normalization registry for requested cleanup/list/quote/hyphen/alert/lazy-list transformations. Reports the first unreconciled block and raises MeaningChangedError; callers choose whether to invoke the gate."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/pandoc_verify.py",
+            "entrypoints": [
+              "check_meaning_preserved",
+              "_pandoc_ast_pair",
+              "_canonical"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_verify.py",
+              "title": "src/flowmark/pandoc_verify.py"
+            }
+          ],
+          "technology": "Pandoc JSON; ThreadPoolExecutor",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.formatting.edits",
+          "parent": "project.formatting",
+          "level": 2,
+          "children": [],
+          "inEdges": [
+            "1j8l5c1"
+          ],
+          "outEdges": [
+            "v92i2g",
+            "zbo1e8",
+            "1nfxhqt"
+          ],
+          "title": "Ordered source-edit pipeline",
+          "modelRef": "project.formatting.edits",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Runs tab/spelling/tag/list/note/HTML layout passes, optional heading cleanup/hyphen joins/typography, paragraph wrapping, list/code/table/rule/gap/heading/quote spacing. Each pass reads current source positions; edits apply by source offsets rather than serializing a whole new AST."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/pandoc_source.py",
+            "entrypoints": [
+              "format_sourced_markdown",
+              "_apply_edits"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+              "title": "src/flowmark/pandoc_source.py"
+            }
+          ],
+          "technology": "LocatedNode; SourceEdit",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.formatting.paragraphs",
+          "parent": "project.formatting",
+          "level": 2,
+          "children": [],
+          "inEdges": [
+            "v92i2g"
+          ],
+          "outEdges": [],
+          "title": "Atomic paragraph wrapping and container layout",
+          "modelRef": "project.formatting.paragraphs",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Locates Para/Plain nodes, respects list/quote/footnote indentation, hides whitespace inside parser-proven code/math/raw/link/citation/note atoms, preserves multiline display math and hard/nonbreaking spaces, and restores atoms after sentence/width wrapping. Table-shaped or ambiguous container segments are handled through source checks."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/pandoc_source.py",
+            "entrypoints": [
+              "wrap_plain_paragraphs",
+              "paragraph_wrappers"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+              "title": "src/flowmark/pandoc_source.py"
+            }
+          ],
+          "technology": "Pandoc positions; protected character spans",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.formatting.structure",
+          "parent": "project.formatting",
+          "level": 2,
+          "children": [],
+          "inEdges": [
+            "zbo1e8"
+          ],
+          "outEdges": [],
+          "title": "Structural source normalization",
+          "modelRef": "project.formatting.structure",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Adjusts list indentation/markers/tightness, code indentation, HTML block layout, pipe-table columns, thematic rules, heading/quote/blank separators, lazy lists and note definitions using located blocks. Detects pipe-table text that the parser dropped before rewrite."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/pandoc_source.py",
+            "entrypoints": [
+              "normalize_sourced_pipe_tables",
+              "dropped_pipe_table_cells",
+              "normalize_sourced_list_indentation",
+              "separate_sourced_lazy_lists"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+              "title": "src/flowmark/pandoc_source.py"
+            }
+          ],
+          "technology": "Pandoc sourced blocks",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.syntax",
+          "parent": "project",
+          "level": 1,
+          "children": [],
+          "inEdges": [
+            "1nfxhqt",
+            "e7ex2b"
+          ],
+          "outEdges": [
+            "wpui27"
+          ],
+          "title": "Pandoc reader, source coordinates and AST access",
+          "modelRef": "project.syntax",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Finds FLOWMARK_PANDOC or pandoc-flowmark, invokes the canonical dialect with time/GHC-heap bounds, caches JSON/located reads, converts tab-expanded source positions to character offsets and exposes read-only AST/link helpers. Lint parsing uses the related dialect with native_divs disabled and parses stderr diagnostics."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/pandoc_reader.py",
+              "src/flowmark/pandoc_dialect.py",
+              "src/flowmark/pandoc_lint.py",
+              "src/flowmark/markdown_ast.py"
+            ],
+            "state": "Reader JSON and located-node caches are process-local LRU caches with maxsize 32.",
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_reader.py",
+              "title": "src/flowmark/pandoc_reader.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_dialect.py",
+              "title": "src/flowmark/pandoc_dialect.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_lint.py",
+              "title": "src/flowmark/pandoc_lint.py"
+            }
+          ],
+          "technology": "Pandoc subprocess; JSON; sourcepos",
+          "kind": "library"
+        },
+        {
+          "id": "pandoc",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "wpui27"
+          ],
+          "outEdges": [],
+          "title": "Configured source-position Pandoc",
+          "modelRef": "pandoc",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Owns Markdown grammar, custom flowmark_tags/sourcepos extensions, JSON AST and bibliography-to-CSL reading."
+          },
+          "tags": [
+            "external"
+          ],
+          "metadata": {
+            "ownership": "External dependency; implementation is outside this repository"
+          },
+          "technology": "stdin/stdout subprocess JSON",
+          "kind": "externalProcess"
+        }
+      ],
+      "hash": "dKl4Rr0Q1JVJBcjWHa6UBYgdmmxAbkC-sIHguSRc1ik"
+    },
+    "lintflow": {
+      "_type": "element",
+      "tags": null,
+      "links": null,
+      "viewOf": "project.linting",
+      "_stage": "computed",
+      "sourcePath": "model.c4",
+      "description": null,
+      "title": "Rule execution and contextual authoring",
+      "id": "lintflow",
+      "autoLayout": {
+        "direction": "TB"
+      },
+      "edges": [
+        {
+          "id": "3pyt06",
+          "parent": null,
+          "source": "project.interfaces.lint_cli",
+          "target": "project.linting.workflow",
+          "label": "Runs lint or iterative fixes",
+          "relations": [
+            "1xmhfkv"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "z62zjg",
+          "parent": null,
+          "source": "project.linting.workflow",
+          "target": "project.linting.registry",
+          "label": "Builds registry and runs enabled callbacks",
+          "relations": [
+            "svdk4u"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "12185vw",
+          "parent": null,
+          "source": "project.linting.workflow",
+          "target": "project.linting.structure",
+          "label": "Registers core semantic checks",
+          "relations": [
+            "1lojojw"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "8ektqf",
+          "parent": null,
+          "source": "project.linting.structure",
+          "target": "project.linting.math_style",
+          "label": "Shares protected source analysis and emits policy findings",
+          "relations": [
+            "uvjja8"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "cj7zvd",
+          "parent": null,
+          "source": "project.linting.workflow",
+          "target": "project.authoring.vocabulary",
+          "label": "Registers TeX command/inventory checks",
+          "relations": [
+            "1ly52cf"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "13r6u8x",
+          "parent": null,
+          "source": "project.authoring.macros",
+          "target": "project.authoring.vocabulary",
+          "label": "Uses configured macro definitions and active commands",
+          "relations": [
+            "uf5fe2"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "1f42e1t",
+          "parent": null,
+          "source": "project.linting.workflow",
+          "target": "project.syntax",
+          "label": "Reads exact text and parser diagnostics",
+          "relations": [
+            "l7cnxe"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "balrkf",
+          "parent": null,
+          "source": "project.linting.registry",
+          "target": "plugins",
+          "label": "Loads and executes rule registration",
+          "relations": [
+            "domuge"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        }
+      ],
+      "nodes": [
+        {
+          "id": "project.interfaces.lint_cli",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [
+            "3pyt06"
+          ],
+          "title": "Lint command and editor JSON output",
+          "modelRef": "project.interfaces.lint_cli",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Resolves per-file config/context/rule overrides, invokes lint or fix, writes changed files for --fix, prints versioned JSON or text diagnostics and optionally records dependencies. Rule catalogue and effective TeX vocabulary have separate output modes."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/lint_cli.py",
+            "entrypoints": [
+              "main",
+              "_run"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_cli.py",
+              "title": "src/flowmark/lint_cli.py"
+            }
+          ],
+          "technology": "argparse; JSON; filesystem",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.authoring.macros",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [
+            "13r6u8x"
+          ],
+          "title": "Semantic macro and notation suggestions",
+          "modelRef": "project.authoring.macros",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Analyzes configured macro definitions/arity, expansion patterns, delimiters and scripts; suggests user/semantic/house macros, checks notation consistency and braced arity, and emits authorial-residue and caption-placement findings."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/lint_authoring.py",
+            "entrypoints": [
+              "_user_macro_candidates",
+              "_script_macro_candidates",
+              "_semantic_macro_arity",
+              "_house_delimiter_macros"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+              "title": "src/flowmark/lint_authoring.py"
+            }
+          ],
+          "technology": "TeX token/group analysis; rapidfuzz",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.linting.workflow",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "3pyt06"
+          ],
+          "outEdges": [
+            "z62zjg",
+            "12185vw",
+            "cj7zvd",
+            "1f42e1t"
+          ],
+          "title": "Lint orchestration, diagnostic ranges and fix loop",
+          "modelRef": "project.linting.workflow",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Builds built-in/authoring/parser/plugin registry, validates configured IDs, parses exact text, converts parser messages to rules and invokes enabled checks. Converts offsets to line/column ranges, applies severity policy, sorts results and applies non-overlapping declared fixes for at most ten re-lint passes."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/lint.py",
+            "entrypoints": [
+              "lint_text",
+              "fix_text",
+              "lint_rules"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint.py",
+              "title": "src/flowmark/lint.py"
+            }
+          ],
+          "technology": "RuleContext; LintDiagnostic; FixResult",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.linting.registry",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "z62zjg"
+          ],
+          "outEdges": [
+            "balrkf"
+          ],
+          "title": "Named-rule/plugin extension engine",
+          "modelRef": "project.linting.registry",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Defines rule/context/finding/suggestion/setting contracts, rejects duplicate rule names, applies enablement/severity/options and checks rule identity. Loads installed flowmark.lint_rules entrypoints or configured module/file plugins and calls their registration function."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/lint_engine.py",
+            "state": "Plugins execute in-process and may populate shared per-run RuleContext.cache.",
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_engine.py",
+              "title": "src/flowmark/lint_engine.py"
+            }
+          ],
+          "technology": "importlib; Python entrypoints",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.linting.structure",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "12185vw"
+          ],
+          "outEdges": [
+            "8ektqf"
+          ],
+          "title": "Core structural and semantic rules",
+          "modelRef": "project.linting.structure",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Uses parser-proven nodes and source protection maps for headings, divs, table-cell loss, reference/footnote/link attributes, code-fence/language/tab rules, image alt text, manual labels/numbering, source paths and frontmatter-in-body checks; caches the common correctness pass in RuleContext."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/lint_rules.py",
+            "entrypoints": [
+              "lint_rule_findings",
+              "_pandoc_semantic_findings",
+              "_cached_correctness_findings"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_rules.py",
+              "title": "src/flowmark/lint_rules.py"
+            }
+          ],
+          "technology": "Pandoc AST; located spans",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.authoring.vocabulary",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "cj7zvd",
+            "13r6u8x"
+          ],
+          "outEdges": [],
+          "title": "TeX command/package and macro inventory",
+          "modelRef": "project.authoring.vocabulary",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Loads the generated TeXstudio package/include graph, computes active package/class closure from context and raw TeX, reads configured TeX/JSON macro files/trees/globs and alias maps, adds local declarations and caches inventory. Unknown-command diagnostics distinguish inactive-package providers, retired aliases and unknown names."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/lint_authoring.py",
+            "entrypoints": [
+              "_macro_inventory",
+              "_texstudio_vocabulary",
+              "_unknown_tex_commands"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+              "title": "src/flowmark/lint_authoring.py"
+            }
+          ],
+          "technology": "JSON; TeX scans; package graph",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.authoring.references",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [],
+          "title": "References, citations and host workspace context",
+          "modelRef": "project.authoring.references",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Checks theorem/proof div class/ID policy, consumes host-provided reference snapshots/resolutions, distinguishes cross-references from bibliography citations and checks citation keys. Wikilink status/canonical suggestions and TikZ compile-error findings consume host-provided resolutions/diagnostics; this module does not own a workspace index or run a TikZ compiler."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/lint_authoring.py",
+            "entrypoints": [
+              "_snapshot_rule_findings",
+              "_citation_findings",
+              "_wikilink_findings",
+              "_tikz_compile_errors"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+              "title": "src/flowmark/lint_authoring.py"
+            }
+          ],
+          "technology": "RuleContext references/wikilinks/compiler data",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.authoring.resources",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [],
+          "title": "Local document and TeX resource resolution",
+          "modelRef": "project.authoring.resources",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Checks Pandoc metadata/link targets and fragment IDs, and resolves static TeX input/include/graphics resources through document/project/pandoc-home/TEXINPUTS/graphicspath roots, including recursive roots and extension candidates. Records reads and misses for dependency consumers."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/lint_authoring.py",
+              "src/flowmark/lint_rules.py"
+            ],
+            "entrypoints": [
+              "_resource_exists",
+              "_tex_missing_resource",
+              "_local_destination_finding",
+              "_pandoc_resource_findings"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+              "title": "src/flowmark/lint_authoring.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_rules.py",
+              "title": "src/flowmark/lint_rules.py"
+            }
+          ],
+          "technology": "Filesystem search; Pandoc target IDs",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.syntax",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "1f42e1t"
+          ],
+          "outEdges": [],
+          "title": "Pandoc reader, source coordinates and AST access",
+          "modelRef": "project.syntax",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Finds FLOWMARK_PANDOC or pandoc-flowmark, invokes the canonical dialect with time/GHC-heap bounds, caches JSON/located reads, converts tab-expanded source positions to character offsets and exposes read-only AST/link helpers. Lint parsing uses the related dialect with native_divs disabled and parses stderr diagnostics."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/pandoc_reader.py",
+              "src/flowmark/pandoc_dialect.py",
+              "src/flowmark/pandoc_lint.py",
+              "src/flowmark/markdown_ast.py"
+            ],
+            "state": "Reader JSON and located-node caches are process-local LRU caches with maxsize 32.",
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_reader.py",
+              "title": "src/flowmark/pandoc_reader.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_dialect.py",
+              "title": "src/flowmark/pandoc_dialect.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_lint.py",
+              "title": "src/flowmark/pandoc_lint.py"
+            }
+          ],
+          "technology": "Pandoc subprocess; JSON; sourcepos",
+          "kind": "library"
+        },
+        {
+          "id": "plugins",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "balrkf"
+          ],
+          "outEdges": [],
+          "title": "Installed/configured lint plugins",
+          "modelRef": "plugins",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Registers additional Python rule callbacks in the current interpreter."
+          },
+          "tags": [
+            "external"
+          ],
+          "metadata": {
+            "ownership": "External dependency; implementation is outside this repository"
+          },
+          "technology": "entrypoints; module import; file exec",
+          "kind": "externalProcess"
+        },
+        {
+          "id": "project.linting.math_style",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "8ektqf"
+          ],
+          "outEdges": [],
+          "title": "Mathematical syntax and authoring-style rules",
+          "modelRef": "project.linting.math_style",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Checks grouping/left-right pairing/repeated scripts inside parser-recognized math, emits bare-operator fixes and notation/statement/prose/TikZ-fence diagnostics. Optional named style rules cover list/fence markers, bare URLs, headings, inline HTML and line length. These are source policies, not mathematical theorem verification."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/lint_rules.py",
+            "entrypoints": [
+              "_mathematical_findings",
+              "_notation_policy_findings",
+              "_statement_structure_findings",
+              "_style_findings"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_rules.py",
+              "title": "src/flowmark/lint_rules.py"
+            }
+          ],
+          "technology": "Protected source scans within Pandoc regions",
+          "kind": "subsystem"
+        }
+      ],
+      "hash": "bEyB5PYi26llzPYfTNYt4Lo53QgBTjUWEbAUA942ah8"
+    },
+    "contextflow": {
+      "_type": "element",
+      "tags": null,
+      "links": null,
+      "viewOf": "project.authoring",
+      "_stage": "computed",
+      "sourcePath": "model.c4",
+      "description": null,
+      "title": "Context, vocabulary and dependency records",
+      "id": "contextflow",
+      "autoLayout": {
+        "direction": "TB"
+      },
+      "edges": [
+        {
+          "id": "11vy2xe",
+          "parent": null,
+          "source": "host",
+          "target": "project.authoring.references",
+          "label": "Supplies workspace resolutions and compiler diagnostics",
+          "relations": [
+            "nnokvl"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "ljq4hw",
+          "parent": null,
+          "source": "project.authoring.references",
+          "target": "project.authoring.bibliography",
+          "label": "Resolves bibliographic citation keys",
+          "relations": [
+            "1meqrri"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "1ipcezq",
+          "parent": null,
+          "source": "project.authoring.vocabulary",
+          "target": "project.authoring.command_index",
+          "label": "Loads command/include graph",
+          "relations": [
+            "1fugm9v"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "18nju4y",
+          "parent": null,
+          "source": "project.authoring.vocabulary",
+          "target": "project.dependencies",
+          "label": "Records macro sources and search patterns",
+          "relations": [
+            "1ribf78"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "17p1r5t",
+          "parent": null,
+          "source": "project.authoring.resources",
+          "target": "project.dependencies",
+          "label": "Records paths/search roots including misses",
+          "relations": [
+            "1b4v24g"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "1xqwk3v",
+          "parent": null,
+          "source": "project.authoring.bibliography",
+          "target": "pandoc",
+          "label": "Converts bibliography to CSL JSON",
+          "relations": [
+            "1rsutk9"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "v2kg8l",
+          "parent": null,
+          "source": "project.authoring.command_index",
+          "target": "texstudio",
+          "label": "Regenerates data from resolved upstream commit",
+          "relations": [
+            "n1578x"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        }
+      ],
+      "nodes": [
+        {
+          "id": "host",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [
+            "11vy2xe"
+          ],
+          "title": "Editor or CLI integration context",
+          "modelRef": "host",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "May supply macro policy, workspace reference/wikilink resolutions and TikZ compiler diagnostics and consume dependency/diagnostic JSON."
+          },
+          "tags": [
+            "external"
+          ],
+          "metadata": {
+            "ownership": "External dependency; implementation is outside this repository"
+          },
+          "technology": "Python options or JSON context file",
+          "kind": "actor"
+        },
+        {
+          "id": "project.authoring.vocabulary",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [
+            "1ipcezq",
+            "18nju4y"
+          ],
+          "title": "TeX command/package and macro inventory",
+          "modelRef": "project.authoring.vocabulary",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Loads the generated TeXstudio package/include graph, computes active package/class closure from context and raw TeX, reads configured TeX/JSON macro files/trees/globs and alias maps, adds local declarations and caches inventory. Unknown-command diagnostics distinguish inactive-package providers, retired aliases and unknown names."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/lint_authoring.py",
+            "entrypoints": [
+              "_macro_inventory",
+              "_texstudio_vocabulary",
+              "_unknown_tex_commands"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+              "title": "src/flowmark/lint_authoring.py"
+            }
+          ],
+          "technology": "JSON; TeX scans; package graph",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.authoring.resources",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [
+            "17p1r5t"
+          ],
+          "title": "Local document and TeX resource resolution",
+          "modelRef": "project.authoring.resources",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Checks Pandoc metadata/link targets and fragment IDs, and resolves static TeX input/include/graphics resources through document/project/pandoc-home/TEXINPUTS/graphicspath roots, including recursive roots and extension candidates. Records reads and misses for dependency consumers."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/lint_authoring.py",
+              "src/flowmark/lint_rules.py"
+            ],
+            "entrypoints": [
+              "_resource_exists",
+              "_tex_missing_resource",
+              "_local_destination_finding",
+              "_pandoc_resource_findings"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+              "title": "src/flowmark/lint_authoring.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_rules.py",
+              "title": "src/flowmark/lint_rules.py"
+            }
+          ],
+          "technology": "Filesystem search; Pandoc target IDs",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.authoring.references",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "11vy2xe"
+          ],
+          "outEdges": [
+            "ljq4hw"
+          ],
+          "title": "References, citations and host workspace context",
+          "modelRef": "project.authoring.references",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Checks theorem/proof div class/ID policy, consumes host-provided reference snapshots/resolutions, distinguishes cross-references from bibliography citations and checks citation keys. Wikilink status/canonical suggestions and TikZ compile-error findings consume host-provided resolutions/diagnostics; this module does not own a workspace index or run a TikZ compiler."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/lint_authoring.py",
+            "entrypoints": [
+              "_snapshot_rule_findings",
+              "_citation_findings",
+              "_wikilink_findings",
+              "_tikz_compile_errors"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py",
+              "title": "src/flowmark/lint_authoring.py"
+            }
+          ],
+          "technology": "RuleContext references/wikilinks/compiler data",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.authoring.command_index",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "1ipcezq"
+          ],
+          "outEdges": [
+            "v2kg8l"
+          ],
+          "title": "Generated TeXstudio vocabulary data",
+          "modelRef": "project.authoring.command_index",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Runtime package/class command and include graph, generated from TeXstudio completion CWL files with upstream repository/commit provenance. The generator clones a pinned resolved HEAD and serializes sorted command data."
+          },
+          "tags": [
+            "upstream",
+            "generated"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/data/texstudio-command-index.json",
+              "devtools/update_texstudio_command_index.py"
+            ],
+            "ownership": "Generated external TeXstudio vocabulary plus repository-owned generation script; consumed by authoring rules."
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/data/texstudio-command-index.json",
+              "title": "src/flowmark/data/texstudio-command-index.json"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/devtools/update_texstudio_command_index.py",
+              "title": "devtools/update_texstudio_command_index.py"
+            }
+          ],
+          "technology": "Generated JSON; Git/CWL",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.dependencies",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "18nju4y",
+            "17p1r5t"
+          ],
+          "outEdges": [],
+          "title": "Run-scoped dependency recorder",
+          "modelRef": "project.dependencies",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "ContextVar-scoped collector records exact paths, recursive roots, globs and root/pattern pairs before reads or existence probes, including misses. Writes deterministic versioned JSON separately from diagnostics so an editor can track invalidation inputs."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/lint_dependencies.py",
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_dependencies.py",
+              "title": "src/flowmark/lint_dependencies.py"
+            }
+          ],
+          "technology": "ContextVar; JSON depfile",
+          "kind": "library"
+        },
+        {
+          "id": "project.authoring.bibliography",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "ljq4hw"
+          ],
+          "outEdges": [
+            "1xqwk3v"
+          ],
+          "title": "Bibliography key reader and persistent cache",
+          "modelRef": "project.authoring.bibliography",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Uses Pandoc reader selection by .bib/.bibtex/.json/.yaml/.ris extension to obtain CSL JSON IDs. Caches keys under the platform Flowmark cache directory using a path hash and source size/mtime invalidation."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/bibliography.py",
+            "state": "Persistent bibliography-key JSON; configured/source bibliography paths remain external inputs.",
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/bibliography.py",
+              "title": "src/flowmark/bibliography.py"
+            }
+          ],
+          "technology": "Pandoc CSL JSON; platformdirs; JSON cache",
+          "kind": "subsystem"
+        },
+        {
+          "id": "texstudio",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "v2kg8l"
+          ],
+          "outEdges": [],
+          "title": "TeXstudio completion repository",
+          "modelRef": "texstudio",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Owns upstream CWL vocabulary consumed only by the explicit generation tool."
+          },
+          "tags": [
+            "external"
+          ],
+          "metadata": {
+            "ownership": "External dependency; implementation is outside this repository"
+          },
+          "technology": "Git checkout of completion/*.cwl",
+          "kind": "externalService"
+        },
+        {
+          "id": "pandoc",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "1xqwk3v"
+          ],
+          "outEdges": [],
+          "title": "Configured source-position Pandoc",
+          "modelRef": "pandoc",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Owns Markdown grammar, custom flowmark_tags/sourcepos extensions, JSON AST and bibliography-to-CSL reading."
+          },
+          "tags": [
+            "external"
+          ],
+          "metadata": {
+            "ownership": "External dependency; implementation is outside this repository"
+          },
+          "technology": "stdin/stdout subprocess JSON",
+          "kind": "externalProcess"
+        }
+      ],
+      "hash": "5x-2L1ZSBRcOaJXqSRsEr2hfB_O0hCwlbCz3iPw15_8"
+    },
+    "wrapflow": {
+      "_type": "element",
+      "tags": null,
+      "links": null,
+      "viewOf": "project.wrapping",
+      "_stage": "computed",
+      "sourcePath": "model.c4",
+      "description": null,
+      "title": "Text wrapping and source atom utilities",
+      "id": "wrapflow",
+      "autoLayout": {
+        "direction": "TB"
+      },
+      "edges": [
+        {
+          "id": "crrrw9",
+          "parent": null,
+          "source": "project.formatting.paragraphs",
+          "target": "project.wrapping.lines",
+          "label": "Uses sentence/width wrapper callbacks",
+          "relations": [
+            "u3c75k"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        },
+        {
+          "id": "13fxuyb",
+          "parent": null,
+          "source": "project.wrapping.lines",
+          "target": "project.wrapping.atoms",
+          "label": "Keeps template spans whole",
+          "relations": [
+            "1yhn0wg"
+          ],
+          "color": "gray",
+          "line": "dashed",
+          "head": "normal"
+        }
+      ],
+      "nodes": [
+        {
+          "id": "project.formatting.paragraphs",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [
+            "crrrw9"
+          ],
+          "title": "Atomic paragraph wrapping and container layout",
+          "modelRef": "project.formatting.paragraphs",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Locates Para/Plain nodes, respects list/quote/footnote indentation, hides whitespace inside parser-proven code/math/raw/link/citation/note atoms, preserves multiline display math and hard/nonbreaking spaces, and restores atoms after sentence/width wrapping. Table-shaped or ambiguous container segments are handled through source checks."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": "src/flowmark/pandoc_source.py",
+            "entrypoints": [
+              "wrap_plain_paragraphs",
+              "paragraph_wrappers"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_source.py",
+              "title": "src/flowmark/pandoc_source.py"
+            }
+          ],
+          "technology": "Pandoc positions; protected character spans",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.wrapping.lines",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "crrrw9"
+          ],
+          "outEdges": [
+            "13fxuyb"
+          ],
+          "title": "Sentence/width and plain-text wrapping",
+          "modelRef": "project.wrapping.lines",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Splits paragraphs, applies indentation and line widths, wraps at heuristic sentence boundaries, escapes line-start Markdown syntax and preserves hard breaks. Sentence splitting uses offset-preserving atomic words, abbreviation rules and math/citation endings."
+          },
+          "tags": [
+            "upstream",
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/linewrapping/line_wrappers.py",
+              "src/flowmark/linewrapping/text_wrapping.py",
+              "src/flowmark/linewrapping/sentence_split_regex.py"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/line_wrappers.py",
+              "title": "src/flowmark/linewrapping/line_wrappers.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/text_wrapping.py",
+              "title": "src/flowmark/linewrapping/text_wrapping.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/sentence_split_regex.py",
+              "title": "src/flowmark/linewrapping/sentence_split_regex.py"
+            }
+          ],
+          "technology": "Python regex; wrapper callbacks",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.wrapping.atoms",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [
+            "13fxuyb"
+          ],
+          "outEdges": [],
+          "title": "Atomic token and template-tag APIs",
+          "modelRef": "project.wrapping.atoms",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Provides offset-preserving span/word patterns for unparsed text and template/HTML tag detection, adjacent-tag normalization and newline wrappers. The exported heuristic API is distinct from parser-backed link extraction; sourced Markdown uses Pandoc nodes for Markdown atoms."
+          },
+          "tags": [
+            "upstream",
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/atomic_spans.py",
+              "src/flowmark/linewrapping/atomic_patterns.py",
+              "src/flowmark/linewrapping/tag_handling.py"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/atomic_spans.py",
+              "title": "src/flowmark/atomic_spans.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/atomic_patterns.py",
+              "title": "src/flowmark/linewrapping/atomic_patterns.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/linewrapping/tag_handling.py",
+              "title": "src/flowmark/linewrapping/tag_handling.py"
+            }
+          ],
+          "technology": "Regex spans; Pandoc tag locations",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.wrapping.typography",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [],
+          "title": "Smart quotes and ellipses",
+          "modelRef": "project.wrapping.typography",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Transforms eligible prose quote/ellipsis forms while protecting template tags and limiting quote-pair changes; the source pipeline selects located prose regions and verifies candidate smart-quote edits."
+          },
+          "tags": [
+            "upstream",
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/typography/smartquotes.py",
+              "src/flowmark/typography/ellipses.py"
+            ],
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/typography/smartquotes.py",
+              "title": "src/flowmark/typography/smartquotes.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/typography/ellipses.py",
+              "title": "src/flowmark/typography/ellipses.py"
+            }
+          ],
+          "technology": "Python regex",
+          "kind": "subsystem"
+        },
+        {
+          "id": "project.syntax",
+          "parent": null,
+          "level": 0,
+          "children": [],
+          "inEdges": [],
+          "outEdges": [],
+          "title": "Pandoc reader, source coordinates and AST access",
+          "modelRef": "project.syntax",
+          "shape": "rectangle",
+          "color": "primary",
+          "style": {
+            "opacity": 15,
+            "size": "md"
+          },
+          "description": {
+            "txt": "Finds FLOWMARK_PANDOC or pandoc-flowmark, invokes the canonical dialect with time/GHC-heap bounds, caches JSON/located reads, converts tab-expanded source positions to character offsets and exposes read-only AST/link helpers. Lint parsing uses the related dialect with native_divs disabled and parses stderr diagnostics."
+          },
+          "tags": [
+            "owned"
+          ],
+          "metadata": {
+            "sourcePaths": [
+              "src/flowmark/pandoc_reader.py",
+              "src/flowmark/pandoc_dialect.py",
+              "src/flowmark/pandoc_lint.py",
+              "src/flowmark/markdown_ast.py"
+            ],
+            "state": "Reader JSON and located-node caches are process-local LRU caches with maxsize 32.",
+            "ownership": "Repository-maintained implementation in inspected tree"
+          },
+          "links": [
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_reader.py",
+              "title": "src/flowmark/pandoc_reader.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_dialect.py",
+              "title": "src/flowmark/pandoc_dialect.py"
+            },
+            {
+              "url": "https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/pandoc_lint.py",
+              "title": "src/flowmark/pandoc_lint.py"
+            }
+          ],
+          "technology": "Pandoc subprocess; JSON; sourcepos",
+          "kind": "library"
+        }
+      ],
+      "hash": "-0G_V3yXy4X5JxGS--mdOPtCmCSvKtWyt21mqkY_K0w"
+    }
+  },
+  "deployments": {
+    "elements": {},
+    "relations": {}
+  },
+  "imports": {},
+  "manualLayouts": {}
+}
