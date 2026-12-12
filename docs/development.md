@@ -5,7 +5,7 @@
 This project is set up to use [uv](https://docs.astral.sh/uv/) to manage Python and dependencies.
 First, be sure you [have uv installed](https://docs.astral.sh/uv/getting-started/installation/).
 
-Then [fork the jlevy/flowmark repo](https://github.com/jlevy/flowmark/fork) (having your own fork will make it easier to contribute) and [clone it](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository).
+Then clone [dzackgarza/pandoc-flowmark](https://github.com/dzackgarza/pandoc-flowmark) and install the pinned reader with `just install-pandoc-flowmark`.
 
 ## CI lint authority
 
@@ -34,7 +34,7 @@ The `Makefile` simply offers shortcuts to `uv` commands for developer convenienc
 # including dev dependencies and optional dependencies.
 make install
 
-# Run uv sync, lint, and test (and also generate agent rules):
+# Regenerate README.md and format the docs, then run uv sync, lint, and test:
 make
 
 # Regenerate README.md from docs/shared/flowmark-readme-shared.md and format it:
@@ -68,7 +68,7 @@ make upgrade
 # To run tests by hand:
 uv run pytest   # all tests
 uv run pytest -s src/module/some_file.py  # one test, showing outputs
-npx tryscript@latest run tests/tryscript/*.tryscript.md  # tryscript suite
+npx tryscript@0.1.7 run tests/tryscript/*.tryscript.md  # tryscript suite (pinned)
 bash scripts/check-golden-coverage.sh  # quality/coverage checks
 
 # Build and install current dev executables, to let you use your dev copies

@@ -48,8 +48,10 @@ only declares spacing around an ellipsis to be out of scope; if that contract
 changes, `test_pandoc_verify.py` drives its cases from `ellipses()` itself, so
 the divergence surfaces as a failing test rather than silently.
 
-This needs the `pandoc` binary on PATH.  It is not a fallback that quietly
-degrades when pandoc is missing: callers asking to verify get an error.
+This needs the reader executable on PATH (`pandoc-flowmark`, or the name in
+`FLOWMARK_PANDOC`; see `pandoc_reader.pandoc_executable`).  It is not a
+fallback that quietly degrades when the reader is missing: callers asking to
+verify get an error.
 """
 
 import json
