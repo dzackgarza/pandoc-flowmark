@@ -95,6 +95,8 @@ def test_default_linter_does_not_invent_structure_pandoc_did_not_report(
     "source",
     [
         "```tikzcd\nA\n```\n",
+        "```{.tikzcd #diagram}\nA\n```\n",
+        "~~~{.tikz #diagram}\nA\n~~~\n",
         "~~~tikz\nA\n~~~\n",
         "```{.python #example}\nprint('ok')\n```\n",
         '````markdown\n```tikzcd{-- id="literal"--}\nA\n```\n````\n',
@@ -111,12 +113,10 @@ def test_tikz_fence_attributes_rule_accepts_bare_and_literal_nearby_forms(
     [
         '```tikzcd{-- id="diagram"--}{annotation}',
         '```tikzcd id="diagram"',
-        "```{.tikzcd #diagram}",
         '~~~tikz title="diagram"',
-        "~~~{.tikz #diagram}",
     ],
 )
-def test_tikz_fence_attributes_rule_rejects_every_nonbare_tikz_fence(
+def test_tikz_fence_attributes_rule_rejects_malformed_openers_without_discarding_metadata(
     opener: str,
 ) -> None:
     source = f"{opener}\nA\n{opener[:3]}\n"
@@ -126,16 +126,13 @@ def test_tikz_fence_attributes_rule_rejects_every_nonbare_tikz_fence(
     assert findings[0].column == 1
     assert findings[0].severity == "error"
     assert findings[0].fix is None
-    assert len(findings[0].suggestions) == 1
-    language = "tikzcd" if "tikzcd" in opener else "tikz"
-    assert findings[0].suggestions[0].replacement == f"{opener[:3]}{language}"
+    assert not findings[0].suggestions
 
 
 @pytest.mark.parametrize(
     "source",
     [
         "$$\\begin{tikzcd} A \\arrow[r] & B \\end{tikzcd}$$\n",
-        "\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n",
     ],
 )
 def test_tikz_environment_wrappers_are_rejected(source: str) -> None:
@@ -147,6 +144,7 @@ def test_tikz_environment_wrappers_are_rejected(source: str) -> None:
 def test_tikz_environment_text_inside_literal_code_is_not_reclassified() -> None:
     source = "```latex\n\\begin{tikzcd} A \\end{tikzcd}\n```\n"
     assert "tikz/environment-wrapper" not in rule_ids(source)
+    assert "tikz/environment-wrapper" not in rule_ids("\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n")
 
 
 def test_short_inline_safe_display_math_warns() -> None:

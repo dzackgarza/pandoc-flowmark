@@ -8,7 +8,7 @@ Put only the mechanically checkable parts into the linter. The strongest candida
 
 2. **Semantic macro arity.** The linter should know the macro manifest and reject malformed invocation of semantic macros. If `\disc` has arity 1, then `\disc L` and `\disc(L)` are wrong source forms; `\disc{L}` is required. Same for `\cardinality`, `\padiccompletion`, and other object-valued macros. This belongs in the linter much more strongly than in prose policy.
 
-3. **TikZCD source syntax.** Flag `\begin{tikzcd}` inside display math, unsupported attributes on `tikzcd` fences, and other noncanonical diagram wrappers. This is fully syntactic and often autofixable.
+3. **TikZCD source syntax.** Apply the [TikZ figure policy](https://github.com/dzackgarza/pandoc-config/blob/main/POLICY_INDEX.md#tikz-figures) to diagram diagnostics.
 
 4. **Display-math economy.** Warn when a display contains only one short inline-safe expression with no alignment, numbering, multiline structure, large operator, matrix, or diagram. Warning, not error; no blind autofix.
 

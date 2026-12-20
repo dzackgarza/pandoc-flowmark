@@ -743,19 +743,19 @@ def _notation_policy_findings(text: str) -> list[RuleFinding]:
 
 
 def _tikz_environment_findings(text: str, literal: bytearray) -> list[RuleFinding]:
-    """Diagram environments outside literal code must use Flowmark's diagram fences."""
+    """Report diagram environments embedded in Markdown math."""
 
     findings: list[RuleFinding] = []
+    math = _math_regions(text)
     for match in _TIKZ_ENVIRONMENT.finditer(text):
-        if _overlaps(literal, match.start(), match.end()):
+        if _overlaps(literal, match.start(), match.end()) or not any(start <= match.start() < end for start, end in math):
             continue
         environment = match.group("name")
-        language = "tikzcd" if environment == "tikzcd" else "tikz"
         findings.append(
             RuleFinding(
                 "tikz/environment-wrapper",
                 "error",
-                f"`\\begin{{{environment}}}` is a noncanonical diagram wrapper. " + f"Author the diagram in a bare `{language}` code fence instead.",
+                f"Place the complete {environment} environment in its own Markdown block outside math delimiters.",
                 match.start(),
                 match.end(),
             )
@@ -2090,7 +2090,7 @@ def lint_rule_findings(
     tikz_fence_findings: list[RuleFinding] = []
     starts = [line.start for line in lines]
     malformed = [fence for node, start, end in _pandoc_source_spans(text) if node.get("t") == "Para" and (fence := _fence_from_span(lines, starts, start, end)) is not None]
-    for fence in [*fences, *malformed]:
+    for fence in malformed:
         info = fence.info.strip()
         if info in {"tikz", "tikzcd"}:
             continue
@@ -2105,17 +2105,13 @@ def lint_rule_findings(
                 language = match.group(1)
         if language is None:
             continue
-        indentation = fence.opening.text[: len(fence.opening.text) - len(fence.opening.text.lstrip(" "))]
-        replacement = f"{indentation}{fence.marker}{language}"
-        suggestion = Suggestion(f"Use a bare `{language}` fence", replacement)
         tikz_fence_findings.append(
             RuleFinding(
                 "tikz/fence-attributes",
                 "error",
-                f"`{language}` fences do not support attributes or trailing metadata. " + f"Use the bare `{language}` fence opener.",
+                f"Use a {language} fence or put its language and metadata in Pandoc attribute braces, such as {{#diagram .{language}}}.",
                 fence.opening.start,
                 fence.opening.end,
-                suggestions=(suggestion,),
             )
         )
 
@@ -2326,13 +2322,13 @@ _BUILTIN_RULES = (
     ),
     LintRule(
         "tikz/fence-attributes",
-        "TikZ and TikZCD code fences must use bare language info strings.",
+        "Use Pandoc fence syntax for TikZ attributes.",
         RuleLevel.ERROR,
         _correctness_check("tikz/fence-attributes"),
     ),
     LintRule(
         "tikz/environment-wrapper",
-        "TikZ/TikZCD environments must use canonical diagram code fences.",
+        "Place standalone diagrams outside Markdown math delimiters.",
         RuleLevel.ERROR,
         _correctness_check("tikz/environment-wrapper"),
     ),
