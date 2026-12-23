@@ -62,10 +62,6 @@ def _no_pandoc(_cmd: str) -> None:
     return None
 
 
-# Each pair is a reproducer and the bytes flowmark actually emitted for it before
-# the fix -- captured by running the pre-fix code, not hand-written, so these are
-# the real defects rather than a guess at their shape. An oracle that misses any
-# of them would not have been worth adding.
 PRE_FIX_CORRUPTIONS = [
     pytest.param(
         "::: proof\nBody.\n:::\n",
@@ -242,10 +238,6 @@ def test_normalization_still_refuses_its_negative_case(
         check_meaning_preserved(source, result)
 
 
-# The #16 reproducer, verbatim: three lines, no blank line before the bullets.
-# CommonMark starts a list at the `-`; pandoc's `markdown` dialect swallows it as
-# lazy continuation of the open paragraph. Ordinary "intro sentence, then bullets"
-# markdown, and unformattable today.
 LAZY_LIST_SOURCE = "Shared infrastructure:\n- Polynomial reduction backends\n- Modular reconstruction\n"
 
 
@@ -278,17 +270,13 @@ def test_paragraph_then_tight_list_writes_the_file(tmp_path: Path) -> None:
     doc = tmp_path / "min.md"
     doc.write_text(LAZY_LIST_SOURCE)
 
-    reformat_file(doc, InPlace(""), REFORMAT_DEFAULTS)
+    reformat_file(doc, InPlace(None), REFORMAT_DEFAULTS)
 
     written = doc.read_text()
     assert written != LAZY_LIST_SOURCE
     assert "\n\n- Polynomial reduction backends" in written
 
 
-# A table of contents as markdown-toc tooling writes it: the closing marker is on
-# the line right after the last item. Flowmark's reader, like CommonMark, reads the
-# marker as an HTML block after the list, and flowmark sets it off with a blank
-# line so readers without that rule agree.
 TOC_SOURCE = (
     "<!--toc:start-->\n- [Intake](#intake)\n  - [Leads](#leads)\n<!--toc:end-->\n"
 )
@@ -300,8 +288,6 @@ def test_toc_end_marker_after_a_list_is_formattable() -> None:
     assert result.endswith("- [Leads](#leads)\n\n<!--toc:end-->\n")
 
 
-# Markdoc tags wrapped around a tight list, with no blank lines. Flowmark's reader
-# reads a tag, a tight list, and a tag; flowmark writes them apart, list loose.
 MARKDOC_WRAPPED_LIST = "{% field %}\n- a\n- b\n{% /field %}\n"
 
 
@@ -394,13 +380,10 @@ def test_mismatch_names_the_block_when_only_content_differs() -> None:
 @pytest.mark.parametrize(
     ("source", "result"),
     [
-        # Near-misses of the unbold carve-out: the gate must not have widened into
-        # "any lost Strong is fine".
         pytest.param("**b** x\n", "b x\n", id="bold-lost-in-a-paragraph"),
         pytest.param("# **X Y**\n", "# X\n", id="heading-loses-bold-and-a-word"),
         pytest.param("# *X*\n", "# X\n", id="emph-not-bold-lost-in-heading"),
         pytest.param("# X\n", "## X\n", id="heading-level-changed"),
-        # A real live defect (#11) must still be caught.
         pytest.param("H~2~O\n", "H~~2~~O\n", id="subscript-becomes-strikeout"),
     ],
 )
@@ -429,21 +412,16 @@ def test_oracle_accepts_rewrapped_prose() -> None:
 @pytest.mark.parametrize(
     "source",
     [
-        # #3: fenced div attribute specs.
         '::: {#thm .theorem title="{[@AEGS23, Thm. 1.1]}"}\nBody.\n:::\n',
         "::: proof\nBody.\n:::\n",
         ":::::::: proof\nBody.\n::::::::\n",
-        # #5: footnote definitions.
         "Text.[^1] More.[^2]\n\n[^1]: First.\n[^2]: Second.\n",
         "T.[^1]\n\n[^1]:\n    First para.\n\n    Second para.\n",
-        # #6: nested divs, including colon runs inside code blocks.
         "::: {.theorem}\nOuter.\n\n::: {.proof}\nInner.\n:::\n\nAfter.\n:::\n",
         "::: {.foo}\n```\n:::\n```\nAfter.\n:::\n",
         "::: {.foo}\n```\n::: {.bar}\n```\nAfter.\n:::\n",
         "::: {.foo}\n~~~\n:::\n~~~\nAfter.\n:::\n",
-        # #7: indented code blocks.
         "    literal code\n\nAfter.\n",
-        # #8: raw inline TeX.
         "A \\overline{ \\mathcal{M}_{1} } b y_{2} c.\n",
         "A $\\overline{ \\mathcal{M}_{1} }$ b $y_{2}$ c.\n",
     ],
@@ -470,8 +448,8 @@ def test_smartquotes_passes_verification() -> None:
 @pytest.mark.parametrize(
     "source",
     [
-        "He said... yes\n",  # space already after: the easy case
-        "word...word\n",  # ellipses inserts a space on BOTH sides
+        "He said... yes\n",
+        "word...word\n",
         "a...b and c... d\n",
         "Wait...\n",
     ],
@@ -557,7 +535,7 @@ def test_a_destructive_change_leaves_the_file_untouched(
 
     with pytest.raises(MeaningChangedError):
         reformat_file(
-            doc, InPlace(""), FormatOptions(Width(), frozenset({Pass.cleanups}))
+            doc, InPlace(None), FormatOptions(Width(), frozenset({Pass.cleanups}))
         )
 
     assert doc.read_text() == original
@@ -583,7 +561,6 @@ def test_pandoc_hostile_frontmatter_is_excluded_from_the_oracle() -> None:
     verification for a document flowmark never intended to touch there.
     """
     fm = "---\ndescription: Rules\nglobs: *.py, pyproject.toml\nalwaysApply: false\n---\n\n"
-    # Body meaning is identical (whitespace only); frontmatter is pandoc-hostile.
     assert (
         check_meaning_preserved(fm + "Some   body    text.\n", fm + "Some body text.\n")
         == []
@@ -596,7 +573,6 @@ def test_frontmatter_stripping_does_not_hide_a_body_change() -> None:
     pandoc-hostile."""
     fm = "---\nglobs: *.py\n---\n\n"
     with pytest.raises(MeaningChangedError):
-        # Paragraph -> heading is a genuine meaning change in the body.
         check_meaning_preserved(
             fm + "A plain paragraph.\n", fm + "# A plain paragraph.\n"
         )

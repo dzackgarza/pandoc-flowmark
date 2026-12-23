@@ -80,12 +80,6 @@ def reformat_text_unchecked(
             width=options.wrap.width,
             word_splitter=get_html_md_word_splitter(),
         )
-    # Math pandoc reads as text, or a fence never closed, is an error in the
-    # document: formatting it would treat the author's TeX or code as prose. A
-    # table cell Pandoc drops is one too: formatting would rewrite the `|` that
-    # split it, and Pandoc's reading cannot show the change. YAML
-    # frontmatter is metadata, not Markdown, so only the body is checked; line
-    # numbers count from the top of the file.
     frontmatter, body = split_frontmatter(text)
     offset = frontmatter.count("\n")
     rejected = sorted(
@@ -115,20 +109,10 @@ def reformat_text(
     """
     result = reformat_text_unchecked(text, options, label)
     if isinstance(options.wrap, Plain) or result == text:
-        # An unchanged document trivially preserves meaning, so only a real
-        # change pays for the pandoc comparison (reformatting an
-        # already-formatted document is the common case).
         return result
-    # Anything but flowmark's intentional normalizations raises here, so the
-    # caller never gets a document whose meaning changed.
     try:
         applied = check_meaning_preserved(text, result, label)
     except MeaningChangedError as changed:
-        # The gate can only ask "did flowmark break this?". Before answering
-        # yes, ask the other question -- "was this already broken?" -- of the
-        # block that changed. A suspect construct anywhere else in the
-        # document is not the cause, and naming it sends the reader to a
-        # line that is fine (#38).
         findings = preflight(text)
         if findings and changed.block is not None:
             blocks = block_indices(text, [f.line for f in findings])
@@ -151,16 +135,12 @@ def reformat_text(
             detail=changed.detail,
             block=changed.block,
         ) from changed
-    # Asking for a normalization and getting it is not news; getting one
-    # without asking is, so only the latter is reported.
     requested = {
         UNBOLD_HEADING: Pass.cleanups in options.passes,
         LIST_SPACING: options.list_spacing is not ListSpacing.preserve,
         SMART_QUOTES: Pass.smartquotes in options.passes,
         HYPHEN_JOIN: Pass.cleanups in options.passes,
         ALERT_TYPE: True,
-        # No flag asks for this one, so it is always worth saying: the
-        # author's bullets under a paragraph line became a real list.
         LAZY_LIST: False,
     }
     for normalization in applied:
@@ -188,10 +168,10 @@ class ToFile:
 class InPlace:
     """
     Write the result back to the input file, atomically, after saving the original
-    with `backup_suffix` appended to its name; an empty suffix saves no backup.
+    with `backup_suffix` appended to its name; None saves no backup.
     """
 
-    backup_suffix: str = ".orig"
+    backup_suffix: str | None = ".orig"
 
 
 type Destination = Stdout | ToFile | InPlace
@@ -237,8 +217,6 @@ def reformat_files(
     unformatted because they were refused. Files are listed as for
     `reformat_file`; a `ToFile` destination takes one file only.
     """
-    # Stdin, or one file with an output path: a single document with a single
-    # destination, so a refusal raises instead of being reported as a batch skip.
     if len(files) == 1 and (files[0] == "-" or isinstance(destination, ToFile)):
         reformat_file(files[0], destination, options, formatter)
         return 0
@@ -252,13 +230,9 @@ def reformat_files(
         try:
             reformat_file(file_path, destination, options, formatter)
         except (MeaningChangedError, MalformedInputError) as e:
-            # The document was left byte-identical; a per-file refusal must not
-            # abort the batch.
             print(f"Warning: {e}", file=sys.stderr)
             refused += 1
         except PandocParseError as e:
-            # Pandoc cannot read the document at all, so there is nothing to
-            # format; it is an error in the input, left byte-identical.
             print(
                 f"Warning: Refusing to write {file_path}: pandoc cannot parse it: {e}",
                 file=sys.stderr,

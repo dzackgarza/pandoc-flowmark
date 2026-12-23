@@ -55,8 +55,6 @@ from flowmark.reformat_api import (
     reformat_text_unchecked,
 )
 
-# The settings `--auto` turns on. They are defaults beneath the config file, so a
-# config setting or an explicit flag overrides each of them.
 _AUTO_PRESET = {
     "inplace": True,
     "nobackup": True,
@@ -84,7 +82,6 @@ class Options:
     inplace: bool
     nobackup: bool
     auto: bool
-    # File discovery options
     extend_include: list[str]
     exclude: list[str] | None
     extend_exclude: list[str]
@@ -93,7 +90,6 @@ class Options:
     list_files: bool
     files_max_size: int
     version: bool
-    # Agent skill options
     skill_instructions: bool
     install_skill: bool
     agent_base: str | None
@@ -134,7 +130,7 @@ class Options:
     def destination(self) -> Destination:
         """Where the flags send the result."""
         if self.inplace:
-            return InPlace("" if self.nobackup else ".orig")
+            return InPlace(None if self.nobackup else ".orig")
         if self.output and self.output != "-":
             return ToFile(Path(self.output))
         return Stdout()
@@ -142,8 +138,6 @@ class Options:
 
 def _build_parser() -> argparse.ArgumentParser:
     """Build the argument parser, with the built-in defaults."""
-    # The module docstring's first two paragraphs are the description; the rest is
-    # the epilog.
     module_doc = __doc__ or ""
     doc_parts = module_doc.split("\n\n")
     description = "\n\n".join(doc_parts[:2])
@@ -161,7 +155,6 @@ def _build_parser() -> argparse.ArgumentParser:
         default=[],
         help="Input files or directories (required; use '-' for stdin, '.' for current directory)",
     )
-    # Each names where the result goes, so argparse refuses any two together.
     destination = parser.add_mutually_exclusive_group()
     destination.add_argument(
         "-o",
@@ -256,7 +249,6 @@ def _build_parser() -> argparse.ArgumentParser:
         "override these (e.g. `--auto --no-smartquotes`). Requires at least one file "
         "or directory argument (use '.' for current directory)",
     )
-    # File discovery options
     parser.add_argument(
         "--extend-include",
         action="append",
@@ -309,7 +301,6 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Show version information and exit",
     )
-    # Agent skill options
     parser.add_argument(
         "--skill",
         action="store_true",
@@ -359,7 +350,6 @@ def _resolve_files(options: Options) -> list[str]:
 
     from flowmark.file_resolver import FileResolver, FileResolverConfig
 
-    # Filter out stdin marker before passing to resolver
     resolvable = [f for f in options.files if f != "-"]
     stdin_present = len(resolvable) < len(options.files)
 
@@ -392,7 +382,6 @@ def main(args: list[str] | None = None) -> int:
     parser = _build_parser()
     options = Options(**vars(parser.parse_args(args)))
 
-    # Display version information if requested
     if options.version:
         try:
             version = importlib.metadata.version("flowmark")
@@ -401,7 +390,6 @@ def main(args: list[str] | None = None) -> int:
             print("unknown (package not installed)")
         return 0
 
-    # Handle skill-related options (early exit)
     if options.install_skill:
         from flowmark.skill import install_skill
 
@@ -420,8 +408,6 @@ def main(args: list[str] | None = None) -> int:
         print(get_docs_content())
         return 0
 
-    # Require explicit file/directory arguments.
-    # (Use '.' for the current directory, '-' for stdin.)
     if not options.files:
         if options.auto:
             print(
@@ -441,8 +427,6 @@ def main(args: list[str] | None = None) -> int:
         )
         return 1
 
-    # Layer the --auto preset and then the config file over the built-in defaults,
-    # and parse again: an explicit flag overrides every default.
     if options.auto:
         parser.set_defaults(**_AUTO_PRESET)
     try:
@@ -454,10 +438,8 @@ def main(args: list[str] | None = None) -> int:
         return 1
     options = Options(**vars(parser.parse_args(args)))
 
-    # Resolve files if any input is a directory, glob, or --list-files is used
     resolved_files = _resolve_files(options)
 
-    # Handle --list-files mode (print and exit)
     if options.list_files:
         for f in resolved_files:
             print(f)
@@ -471,16 +453,12 @@ def main(args: list[str] | None = None) -> int:
             reformat_text if options.verify else reformat_text_unchecked,
         )
     except ValueError as e:
-        # Handle errors reported by reformat_file, like using --inplace with stdin.
         print(f"Error: {e}", file=sys.stderr)
         return 1
     except (OSError, PandocUnavailableError) as e:
-        # A file cannot be read or written, or pandoc cannot run.
         print(f"Error: {e}", file=sys.stderr)
         return 2
 
-    # A refused file was left unchanged and named on stderr; the run still failed
-    # for it, and a commit hook shows that output only on a non-zero exit.
     return 1 if refused else 0
 
 

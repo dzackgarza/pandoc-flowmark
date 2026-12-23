@@ -23,12 +23,6 @@ from flowmark.reformat_api import (
     reformat_files,
 )
 
-# Ambiguous markdown: a fence opened and never closed. Pandoc does not start a code
-# block without its closing fence and reads the lines as paragraphs, while
-# CommonMark reads a code block; flowmark refuses the input.
-#
-# The fixture must be input that is wrong, not a live flowmark bug: a test pinned
-# to a live bug fails the day the bug is fixed.
 AMBIGUOUS = dedent(
     """\
     Intro.
@@ -51,8 +45,7 @@ def test_batch_skips_refused_file_and_formats_the_rest(
     bad.write_text(AMBIGUOUS)
     good.write_text(NEEDS_FORMAT)
 
-    # Must not raise: the refusal is per-file, not batch-fatal.
-    reformat_files([str(bad), str(good)], InPlace(""), REFORMAT_DEFAULTS)
+    reformat_files([str(bad), str(good)], InPlace(None), REFORMAT_DEFAULTS)
 
     assert bad.read_text() == AMBIGUOUS, "refused file must be byte-identical"
     assert good.read_text() != NEEDS_FORMAT, "other files must still be formatted"
@@ -66,5 +59,5 @@ def test_single_file_call_still_raises(tmp_path: Path) -> None:
     bad = tmp_path / "bad.md"
     bad.write_text(AMBIGUOUS)
     with pytest.raises(MalformedInputError):
-        reformat_file(str(bad), InPlace(""), REFORMAT_DEFAULTS)
+        reformat_file(str(bad), InPlace(None), REFORMAT_DEFAULTS)
     assert bad.read_text() == AMBIGUOUS

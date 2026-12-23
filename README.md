@@ -423,7 +423,7 @@ reformat_text('He said "hi" there to me. That was fine.\n', options)
 # 'He said “hi” there to me.\nThat was fine.\n'
 ```
 
-`flowmark.reformat_file(path, destination, options)` writes to a `Stdout()`, `ToFile(path)`, or `InPlace(backup_suffix)` destination.
+`flowmark.reformat_file(path, destination, options)` writes to a `Stdout()`, `ToFile(path)`, or `InPlace(backup_suffix)` destination; `InPlace(None)` saves no backup.
 
 ## Pandoc-aware linting
 
