@@ -10,8 +10,11 @@ It answers with the standard requests of the Language Server Protocol:
   request, and `source.fixAll.flowmark`, the edits of `flowmark-lint --fix`.
 - `textDocument/formatting`: the edit of `flowmark`.
 - `workspace/executeCommand` with `flowmark.texVocabulary`: the TeX vocabulary of a document,
-  and with `flowmark.annotatedText`: the document as the annotated text that LanguageTool
-  checks, with its mathematics marked as constituents of the sentences.
+  with `flowmark.annotatedText`: the document as the annotated text that LanguageTool
+  checks, with its mathematics marked as constituents of the sentences, and with
+  `flowmark.bibliographyKeys`: the citation keys of a bibliography file. An editor that
+  keeps the diagnostics of a document finds with them which change of a bibliography
+  concerns the document.
 
 For each request it asks the editor for the settings of that document with
 `workspace/configuration` (section `flowmark`, the document as `scopeUri`), as ESLint's
@@ -55,6 +58,7 @@ from flowmark.server_jobs import (
     fix_document,
     format_document,
     lint_document,
+    list_bibliography_keys,
     start_worker,
     tex_vocabulary,
 )
@@ -64,6 +68,7 @@ DIAGNOSTIC_SOURCE = "Flowmark"
 FIX_ALL = "source.fixAll.flowmark"
 TEX_VOCABULARY_COMMAND = "flowmark.texVocabulary"
 ANNOTATED_TEXT_COMMAND = "flowmark.annotatedText"
+BIBLIOGRAPHY_KEYS_COMMAND = "flowmark.bibliographyKeys"
 
 _MAX_WORKERS = 4
 """Ruff's language server uses at most four worker threads."""
@@ -126,7 +131,7 @@ class FlowmarkLanguageServer(LanguageServer):
         text = self.workspace.get_text_document(uri).source
         return DocumentJob(text, _path_of(uri), await self.settings(uri))
 
-    async def run[T](self, work: Callable[[DocumentJob], T], job: DocumentJob) -> T:
+    async def run[J, T](self, work: Callable[[J], T], job: J) -> T:
         """Run `work` in a worker process. A cancel of this task ends that process."""
         try:
             return await asyncio.wrap_future(self._workers.schedule(work, args=(job,)))
@@ -281,7 +286,14 @@ def create_server() -> FlowmarkLanguageServer:
     async def annotated(uri: str) -> AnnotatedText:
         return await server.run(annotate_document, await server.job(uri))
 
-    _ = (initialize, did_change_configuration, diagnostic, code_action, formatting, vocabulary, annotated)
+    @server.command(BIBLIOGRAPHY_KEYS_COMMAND)
+    async def keys(uri: str) -> list[str]:
+        path = _path_of(uri)
+        if path is None:
+            raise _request_failed(f"A bibliography must be a file: {uri}")
+        return await server.run(list_bibliography_keys, path)
+
+    _ = (initialize, did_change_configuration, diagnostic, code_action, formatting, vocabulary, annotated, keys)
     return server
 
 

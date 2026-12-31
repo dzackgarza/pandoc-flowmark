@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import cast
 
 from flowmark.annotated_text import AnnotatedText, annotated_text
+from flowmark.bibliography import bibliography_keys
 from flowmark.config import LintConfig, find_config_file, formatting_settings, load_config, load_lint_config
 from flowmark.formats.options import FormatOptions, ListSpacing, markdown_options
 from flowmark.lint import LintDiagnostic, LintOptions, fix_text, lint_text
@@ -135,4 +136,20 @@ def annotate_document(job: DocumentJob) -> AnnotatedText:
     return annotated_text(job.text)
 
 
-__all__ = ("DocumentJob", "DocumentJobError", "annotate_document", "fix_document", "format_document", "lint_document", "start_worker", "tex_vocabulary")
+@_job()
+def list_bibliography_keys(path: Path) -> list[str]:
+    """The keys against which the lint checks the citations of a document with this bibliography."""
+    return sorted(bibliography_keys(path))
+
+
+__all__ = (
+    "DocumentJob",
+    "DocumentJobError",
+    "annotate_document",
+    "fix_document",
+    "format_document",
+    "lint_document",
+    "list_bibliography_keys",
+    "start_worker",
+    "tex_vocabulary",
+)

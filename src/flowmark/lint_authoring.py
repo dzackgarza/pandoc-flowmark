@@ -2465,13 +2465,15 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     "fig. 1 and (Smith 2020)".
     """
     data = _reference_data(context)
-    citation_keys = _citation_keys(context) if rule == "citation/missing-bibliography-entry" else None
+    citing = [placed for placed in core.placed_nodes(context) if placed.node.get("t") == "Cite"]
+    # A document reads its bibliography for the citations that it has: without
+    # one, no entry of the bibliography can change its findings.
+    cites_a_work = any(_reference_family(key, data) is None for placed in citing for key in _cite_items(cast(Mapping[str, object], placed.node)))
+    citation_keys = _citation_keys(context) if rule == "citation/missing-bibliography-entry" and cites_a_work else None
     findings: list[RuleFinding] = []
     similar_keys: dict[str, list[str]] = {}
-    for placed in core.placed_nodes(context):
+    for placed in citing:
         node = placed.node
-        if node.get("t") != "Cite":
-            continue
         node_mapping = cast(Mapping[str, object], node)
         keys = _cite_items(node_mapping)
         cluster = _cite_source(node_mapping)

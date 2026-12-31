@@ -519,6 +519,7 @@ The server runs the same linter and formatter as the commands.
 | `textDocument/formatting` | The edit of `flowmark`. |
 | `workspace/executeCommand`, `flowmark.texVocabulary` | The answer of `flowmark-lint --tex-vocabulary --format json` for the document URI in the arguments. |
 | `workspace/executeCommand`, `flowmark.annotatedText` | The document as the [annotated text](https://languagetool.org/http-api/) that LanguageTool's `/v2/check` takes as `data`. |
+| `workspace/executeCommand`, `flowmark.bibliographyKeys` | The citation keys of the bibliography file whose URI is in the arguments, sorted. The lint checks citations against them. |
 
 The annotated text lets a grammar checker read the prose of a document.
 Each piece of mathematics and raw TeX is markup that reads as the letter `X` with the punctuation that ends it, so a sentence goes on across a display.

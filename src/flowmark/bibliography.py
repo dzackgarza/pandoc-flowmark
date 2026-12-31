@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import cast
 
 from platformdirs import user_cache_path
+from strif import atomic_output_file
 
 from flowmark.lint_dependencies import record_path
 from flowmark.pandoc_reader import pandoc_executable
@@ -54,7 +55,9 @@ def bibliography_keys(path: Path) -> frozenset[str]:
 
     keys = _read_keys(resolved)
     _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    _ = cache_file.write_text(json.dumps({"mtime_ns": stat.st_mtime_ns, "size": stat.st_size, "keys": sorted(keys)}))
+    # Another worker can read the cache now: it finds the earlier file or the whole new one.
+    with atomic_output_file(cache_file) as partial:
+        _ = partial.write_text(json.dumps({"mtime_ns": stat.st_mtime_ns, "size": stat.st_size, "keys": sorted(keys)}))
     return keys
 
 

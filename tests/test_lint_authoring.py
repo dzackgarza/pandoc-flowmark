@@ -758,6 +758,15 @@ def test_missing_citations_are_checked_against_the_host_bibliography_files(
     assert missing == [{"key": "Missing"}]
 
 
+def test_a_document_without_a_citation_needs_no_bibliography(tmp_path: Path) -> None:
+    broken = tmp_path / "broken.bib"
+    broken.write_text("@article{Nikulin80, author={")
+    context = options({"references": {"bibliographies": [str(broken)], "reference_families": ["thm"]}})
+    assert all(item.rule != "citation/missing-bibliography-entry" for item in lint_text("See @thm:main.\n", context))
+    with pytest.raises(ValueError, match="broken.bib"):
+        _ = lint_text("See @Nikulin80.\n", context)
+
+
 def test_document_bibliography_metadata_is_read_relative_to_the_document(
     tmp_path: Path,
 ) -> None:

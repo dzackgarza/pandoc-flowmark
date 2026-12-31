@@ -252,6 +252,21 @@ def test_the_annotated_text_is_a_command(tmp_path: Path) -> None:
     _run(tmp_path / "note.md", session)
 
 
+def test_the_keys_of_a_bibliography_are_a_command(tmp_path: Path) -> None:
+    library = tmp_path / "library.bib"
+
+    async def keys(editor: Editor) -> object:
+        return await editor.client.workspace_execute_command_async(types.ExecuteCommandParams("flowmark.bibliographyKeys", [library.as_uri()]))
+
+    async def session(editor: Editor) -> None:
+        with pytest.raises(JsonRpcException):
+            _ = await keys(editor)
+        library.write_text("@book{Nikulin80, title={Forms}}\n@book{Conway99, title={Packings}}\n")
+        assert await keys(editor) == ["Conway99", "Nikulin80"]
+
+    _run(tmp_path / "note.md", session)
+
+
 def test_what_a_plugin_prints_stays_out_of_the_protocol(tmp_path: Path) -> None:
     plugin = tmp_path / "noisy.py"
     plugin.write_text("def register_lint_rules(registry):\n    print('noise', flush=True)\n")
