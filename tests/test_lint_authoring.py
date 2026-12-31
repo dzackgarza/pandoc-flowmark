@@ -640,6 +640,48 @@ def test_reference_rules_consume_context_data() -> None:
     assert "reference/missing-workspace-definition" in rules
 
 
+THEOREM_REFERENCES: dict[str, object] = {
+    "reference_families": ["thm", "qst"],
+    "theorem_families": ["thm", "qst"],
+    "family_aliases": {},
+    "referenceable_div_classes": ["theorem", "question"],
+    "proof_div_classes": ["proof"],
+    "theorem_class_to_prefix": {"theorem": "thm", "question": "qst"},
+}
+
+
+def test_a_block_id_with_an_unknown_prefix_is_reported_with_the_references_to_it(tmp_path: Path) -> None:
+    """Nothing can refer to `#q:main`: the fault is the ID and not the bibliography."""
+    bibliography = tmp_path / "references.bib"
+    bibliography.write_text(KNOWN_BIB)
+    context: dict[str, object] = {
+        "references": {
+            **THEOREM_REFERENCES,
+            "bibliographies": [str(bibliography)],
+            "misnamed_labels": {"q:far": {"documentPath": "far.md", "corrected": "qst:far"}},
+        }
+    }
+    source = "::: {.question #q:main}\nWhy?\n:::\n\nBy @q:main and [@FS86; @q:far, p. 2], not @q:mainly.\n"
+    diagnostics = [item for item in lint_text(source, options(context)) if item.rule.startswith(("reference/", "citation/missing"))]
+    line = source.splitlines()[4]
+    found = [(item.rule, item.line, item.column - 1, [fix.replacement for fix in item.suggestions]) for item in diagnostics]
+    mismatch = "reference/class-family-mismatch"
+    assert found == [
+        (mismatch, 1, source.index("#q:main"), ["#qst:main"]),
+        (mismatch, 5, line.index("@q:main"), ["@qst:main"]),
+        (mismatch, 5, line.index("@q:far"), ["@qst:far"]),
+        ("citation/missing-bibliography-entry", 5, line.index("@q:mainly"), []),
+    ]
+    assert "line 1" in diagnostics[1].message
+    assert "far.md" in diagnostics[2].message
+
+
+def test_a_block_id_without_a_prefix_is_an_ordinary_anchor() -> None:
+    source = "::: {.theorem #main-result}\nBody.\n:::\n\n::: {.theorem #thm:main}\nBody.\n:::\n"
+    diagnostics = lint_text(source, options({"references": THEOREM_REFERENCES}))
+    assert all(item.rule != "reference/class-family-mismatch" for item in diagnostics)
+
+
 def test_reference_div_semantics_are_derived_from_pandoc_ast() -> None:
     source = "::: {.proof .lemma #lem:proof-conflict}\nProof and lemma conflict.\n:::\n\n::: {.note #thm:untyped}\nUntyped theorem id.\n:::\n"
     context: dict[str, object] = {

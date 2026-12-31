@@ -2309,8 +2309,6 @@ def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding
     data = _reference_data(context)
     snapshot = _mapping(data.get("snapshot"))
     resolutions = _mapping(data.get("resolutions"))
-    class_to_prefix = {str(key).casefold(): str(value) for key, value in _mapping(data.get("theorem_class_to_prefix")).items()}
-    referenceable = set(_strings(data.get("referenceable_div_classes")))
     findings: list[RuleFinding] = []
 
     definitions = snapshot.get("definitions")
@@ -2337,26 +2335,6 @@ def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding
                         data={"key": key, "definition_paths": tuple(sites)},
                     )
                 )
-            if rule == "reference/class-family-mismatch" and definition.get("sourceKind") == "theorem-div":
-                classes = [item.casefold() for item in _strings(definition.get("classes")) if item.casefold() in referenceable]
-                authored = classes[0] if classes else None
-                expected = class_to_prefix.get(authored or "")
-                actual = str(definition.get("family") or "")
-                if authored and expected and actual != expected:
-                    parts = _reference_parts(key)
-                    separator = ":" if parts is None else parts[1]
-                    remainder = key if parts is None else parts[2]
-                    corrected = f"#{expected}{separator}{remainder}"
-                    findings.append(
-                        RuleFinding(
-                            rule,
-                            "error",
-                            f"A `.{authored}` div takes a `{expected}{separator}` ID, but " + f"this one is `#{key}`. Change the ID to `{corrected}` or " + "change the class.",
-                            start,
-                            end,
-                            suggestions=(Suggestion(f"Use `{corrected}`", corrected),),
-                        )
-                    )
 
     occurrences = snapshot.get("occurrences")
     if rule == "reference/missing-workspace-definition" and isinstance(occurrences, Sequence) and not isinstance(occurrences, str):
@@ -2433,6 +2411,118 @@ def _cite_source(node: Mapping[str, object]) -> str:
     return pandoc_plain(cast(PandocJson, typed_content[1]))
 
 
+def _citing_nodes(context: RuleContext) -> list[core.PlacedNode]:
+    return [placed for placed in core.placed_nodes(context) if placed.node.get("t") == "Cite"]
+
+
+def _key_span(context: RuleContext, placed: core.PlacedNode, key: str) -> tuple[int, int] | None:
+    """The source span of a key with its `@` in a citation, or None when the source spells it another way."""
+    start, _end = placed.locate(context.text, (_cite_source(cast(Mapping[str, object], placed.node)),))
+    # A key goes on over one mark of punctuation when a letter or digit follows.
+    spelling = re.compile(r"@(?:\{" + re.escape(key) + r"\}|" + re.escape(key) + r"(?![\w]|[:.#$%&+?<>~/-]\w))")
+    found = spelling.search(context.text, start, placed.end)
+    return None if found is None else found.span()
+
+
+class _MisnamedBlock(NamedTuple):
+    """A theorem block whose ID has another prefix than its class takes."""
+
+    key: str
+    authored_class: str
+    corrected: str
+    start: int
+    end: int
+
+
+def _misnamed_blocks(context: RuleContext) -> list[_MisnamedBlock]:
+    """The theorem blocks with an ID whose prefix is not that of their class.
+
+    A `prefix:` that is no family counts: a reference finds its block by the
+    family, so nothing can refer to `#q:main` on a `.question`. An ID without a
+    prefix, like `#main-result`, is an ordinary anchor and no attempt at one.
+    """
+    data = _reference_data(context)
+    class_to_prefix = {str(key).casefold(): str(value) for key, value in _mapping(data.get("theorem_class_to_prefix")).items()}
+    referenceable = set(_strings(data.get("referenceable_div_classes")))
+    proof = set(_strings(data.get("proof_div_classes")))
+    blocks: list[_MisnamedBlock] = []
+    for placed in core.placed_nodes(context):
+        if placed.node.get("t") != "Div":
+            continue
+        content = placed.node.get("c")
+        attr = core.pandoc_attr(content[0]) if isinstance(content, list) and len(content) == 2 else None
+        if attr is None or not attr[0]:
+            continue
+        key = attr[0]
+        classes = [item.casefold() for item in attr[1]]
+        authored = next((item for item in classes if item in referenceable), None)
+        parts = _reference_parts(key)
+        if authored is None or parts is None or proof.intersection(classes):
+            continue
+        _prefix, separator, remainder = parts
+        family = _reference_family(key, data)
+        expected = class_to_prefix.get(authored)
+        if expected is None or family == expected or (family is None and separator != ":"):
+            continue
+        start, end = placed.locate(context.text, (f"#{key}", f'"{key}"'))
+        blocks.append(_MisnamedBlock(key, authored, f"{expected}{separator}{remainder}", start, end))
+    return blocks
+
+
+def _class_family_mismatch(
+    context: RuleContext,
+    _options: Mapping[str, object],
+) -> Iterable[RuleFinding]:
+    """The blocks whose ID has the wrong prefix, and the references that this breaks.
+
+    The host gives the blocks of the other documents in
+    `references.misnamed_labels`: `{key: {"documentPath": str, "corrected": str}}`.
+    """
+    data = _reference_data(context)
+    blocks = _misnamed_blocks(context)
+    findings: list[RuleFinding] = []
+    for block in blocks:
+        parts = _reference_parts(block.corrected)
+        assert parts is not None, "A corrected ID has a prefix"
+        findings.append(
+            RuleFinding(
+                "reference/class-family-mismatch",
+                "error",
+                f"A `.{block.authored_class}` div takes a `{parts[0]}{parts[1]}` ID, but "
+                + f"this one is `#{block.key}`. Change the ID to `#{block.corrected}` or "
+                + "change the class.",
+                block.start,
+                block.end,
+                suggestions=(Suggestion(f"Use `#{block.corrected}`", f"#{block.corrected}"),) if context.text.startswith("#", block.start) else (),
+            )
+        )
+    places = {key: (str(_mapping(label).get("corrected")), f"in {_mapping(label).get('documentPath')}") for key, label in _misnamed_elsewhere(data).items()}
+    places |= {block.key: (block.corrected, f"at line {context.text.count(chr(10), 0, block.start) + 1}") for block in blocks}
+    for placed in _citing_nodes(context) if places else ():
+        for key in _cite_items(cast(Mapping[str, object], placed.node)):
+            if key not in places or _reference_family(key, data) is not None:
+                continue
+            corrected, place = places[key]
+            span = _key_span(context, placed, key)
+            start, end = span or (placed.start, placed.end)
+            findings.append(
+                RuleFinding(
+                    "reference/class-family-mismatch",
+                    "error",
+                    f"`@{key}` cannot find the block `#{key}` {place}: its ID needs the prefix of its class. Use `{corrected}` there and here.",
+                    start,
+                    end,
+                    suggestions=(Suggestion(f"Use `@{corrected}`", f"@{corrected}"),) if span else (),
+                    data={"key": key},
+                )
+            )
+    return findings
+
+
+def _misnamed_elsewhere(data: Mapping[str, object]) -> Mapping[str, object]:
+    return _mapping(data.get("misnamed_labels"))
+
+
 def _citation_keys(context: RuleContext) -> frozenset[str] | None:
     """Keys of the document's bibliography, or None when it has none to check against.
 
@@ -2465,11 +2555,13 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     "fig. 1 and (Smith 2020)".
     """
     data = _reference_data(context)
-    citing = [placed for placed in core.placed_nodes(context) if placed.node.get("t") == "Cite"]
+    citing = _citing_nodes(context)
     # A document reads its bibliography for the citations that it has: without
     # one, no entry of the bibliography can change its findings.
     cites_a_work = any(_reference_family(key, data) is None for placed in citing for key in _cite_items(cast(Mapping[str, object], placed.node)))
     citation_keys = _citation_keys(context) if rule == "citation/missing-bibliography-entry" and cites_a_work else None
+    # `reference/class-family-mismatch` reports a key that names a block.
+    misnamed = set[str]() if citation_keys is None else {block.key for block in _misnamed_blocks(context)} | set(_misnamed_elsewhere(data))
     findings: list[RuleFinding] = []
     similar_keys: dict[str, list[str]] = {}
     for placed in citing:
@@ -2505,18 +2597,13 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
             )
         if rule == "citation/missing-bibliography-entry" and citation_keys is not None:
             for key, family in zip(keys, families, strict=True):
-                if family is not None or key in citation_keys or cited_key(key) in citation_keys:
+                if family is not None or key in misnamed or key in citation_keys or cited_key(key) in citation_keys:
                     continue
-                key_source = "@{" + key + "}"
-                relative = cluster.find(key_source)
-                if relative < 0:
-                    key_source = "@" + key
-                    relative = cluster.find(key_source)
-                key_start = start if relative < 0 else start + relative
+                span = _key_span(context, placed, key)
                 if key not in similar_keys:
                     similar_keys[key] = _similar_names(key, citation_keys, frozenset())
                 similar = similar_keys[key]
-                braced = key_source.startswith("@{")
+                braced = span is not None and context.text.startswith("@{", span[0])
                 suggestions = (
                     tuple(
                         Suggestion(
@@ -2525,7 +2612,7 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
                         )
                         for name in similar
                     )
-                    if relative >= 0
+                    if span is not None
                     else ()
                 )
                 findings.append(
@@ -2533,8 +2620,7 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
                         rule,
                         "error",
                         f"`@{key}` is not in the bibliography." + _did_you_mean([f"@{name}" for name in similar]),
-                        key_start,
-                        key_start + (len(key_source) if relative >= 0 else 0),
+                        *(span or (start, start)),
                         suggestions=suggestions,
                         data={"key": key},
                     )
@@ -2805,7 +2891,7 @@ def register_authoring_rules(registry: RuleRegistry) -> None:
                 "reference/class-family-mismatch",
                 "Theorem class and ID prefix disagree.",
                 RuleLevel.ERROR,
-                _snapshot_check("reference/class-family-mismatch"),
+                _class_family_mismatch,
             ),
             LintRule(
                 "reference/missing-workspace-definition",
