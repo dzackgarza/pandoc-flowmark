@@ -2177,6 +2177,10 @@ def pandoc_math_regions(text: str) -> tuple[tuple[int, int], ...]:
     return _math_regions(text)
 
 
+def pandoc_source_spans(text: str) -> tuple[tuple[dict[str, PandocJson], int, int], ...]:
+    return _pandoc_source_spans(text)
+
+
 def mask_tex_comments(text: str) -> str:
     return _mask_tex_comments(text)
 

@@ -144,8 +144,12 @@ def located_source_nodes(source: str, pandoc_exe: str) -> tuple[LocatedNode, ...
     `located_nodes` of `read_source_ast(source, pandoc_exe)`, read once for each
     text: a pass that changes nothing leaves the text as it was, so the next pass
     reuses this reading. Every caller shares the nodes, so they must not be changed.
+
+    These are the nodes of the body. The reader counts the positions inside a metadata
+    value from the start of that value, so they are no places in `source`.
     """
-    return tuple(located_nodes(read_source_ast(source, pandoc_exe)))
+    document = cast(dict[str, PandocJson], read_source_ast(source, pandoc_exe))
+    return tuple(located_nodes(document["blocks"]))
 
 
 def _settle_ranges(value: PandocJson, lines: list[str]) -> None:

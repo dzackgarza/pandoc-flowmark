@@ -13,6 +13,7 @@ import sys
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import cast
 
 import pytest
 from lsprotocol import types
@@ -66,7 +67,7 @@ async def _editor(path: Path, env: dict[str, str] | None = None) -> AsyncGenerat
         return [editor.settings for _ in params.items]
 
     _ = configuration
-    await client.start_io(SERVER, env=os.environ | (env or {}))
+    await client.start_io(SERVER, env=os.environ | (env or {}))  # pyright: ignore[reportUnknownMemberType]
     capabilities = types.ClientCapabilities(workspace=types.WorkspaceClientCapabilities(configuration=True))
     await client.initialize_async(types.InitializeParams(capabilities, process_id=os.getpid()))
     client.initialized(types.InitializedParams())
@@ -88,7 +89,7 @@ def _run(path: Path, session: Callable[[Editor], Awaitable[None]], env: dict[str
 
 def _data(diagnostic: types.Diagnostic) -> dict[str, object]:
     assert isinstance(diagnostic.data, dict)
-    return diagnostic.data
+    return cast("dict[str, object]", diagnostic.data)
 
 
 def _apply(text: str, edits: list[types.TextEdit]) -> str:
@@ -236,6 +237,17 @@ def test_the_tex_vocabulary_is_a_command(tmp_path: Path) -> None:
         vocabulary = json.loads(json.dumps(answer, default=vars))
         assert Path(vocabulary["index"]).is_file()
         assert "tikz-cd" in vocabulary["packages"]
+
+    _run(tmp_path / "note.md", session)
+
+
+def test_the_annotated_text_is_a_command(tmp_path: Path) -> None:
+    async def session(editor: Editor) -> None:
+        editor.open("Let $x$ be 𝔛.\n")
+        answer = await editor.client.workspace_execute_command_async(types.ExecuteCommandParams("flowmark.annotatedText", [editor.uri]))
+        assert json.loads(json.dumps(answer, default=vars)) == {
+            "annotation": [{"text": "Let "}, {"markup": "$x$", "interpretAs": "X"}, {"text": " be 𝔛.\n"}],
+        }
 
     _run(tmp_path / "note.md", session)
 

@@ -518,6 +518,11 @@ The server runs the same linter and formatter as the commands.
 | `textDocument/codeAction` | A quick fix for each suggestion of the diagnostics in the request, with the machine `fix` preferred. For the kind `source.fixAll.flowmark`, the edit of `flowmark-lint --fix`. |
 | `textDocument/formatting` | The edit of `flowmark`. |
 | `workspace/executeCommand`, `flowmark.texVocabulary` | The answer of `flowmark-lint --tex-vocabulary --format json` for the document URI in the arguments. |
+| `workspace/executeCommand`, `flowmark.annotatedText` | The document as the [annotated text](https://languagetool.org/http-api/) that LanguageTool's `/v2/check` takes as `data`. |
+
+The annotated text lets a grammar checker read the prose of a document.
+Each piece of mathematics and raw TeX is markup that reads as the letter `X` with the punctuation that ends it, so a sentence goes on across a display.
+LanguageTool answers with places in the document itself.
 
 The settings have the keys of a config file and override the config file of the document, one rule and one context table at a time.
 The server asks for them before each answer with `workspace/configuration`, section `flowmark`, and the document as `scopeUri`.

@@ -9,7 +9,9 @@ It answers with the standard requests of the Language Server Protocol:
 - `textDocument/codeAction`: a quick fix for each suggestion of the diagnostics in the
   request, and `source.fixAll.flowmark`, the edits of `flowmark-lint --fix`.
 - `textDocument/formatting`: the edit of `flowmark`.
-- `workspace/executeCommand` with `flowmark.texVocabulary`: the TeX vocabulary of a document.
+- `workspace/executeCommand` with `flowmark.texVocabulary`: the TeX vocabulary of a document,
+  and with `flowmark.annotatedText`: the document as the annotated text that LanguageTool
+  checks, with its mathematics marked as constituents of the sentences.
 
 For each request it asks the editor for the settings of that document with
 `workspace/configuration` (section `flowmark`, the document as `scopeUri`), as ESLint's
@@ -43,11 +45,13 @@ from pygls.lsp.server import LanguageServer
 from pygls.uris import to_fs_path
 from pygls.workspace import PositionCodec, ServerTextPosition, ServerTextRange
 
+from flowmark.annotated_text import AnnotatedText
 from flowmark.lint import LintDiagnostic, Severity
 from flowmark.lint_engine import Suggestion
 from flowmark.server_jobs import (
     DocumentJob,
     DocumentJobError,
+    annotate_document,
     fix_document,
     format_document,
     lint_document,
@@ -59,6 +63,7 @@ SETTINGS_SECTION = "flowmark"
 DIAGNOSTIC_SOURCE = "Flowmark"
 FIX_ALL = "source.fixAll.flowmark"
 TEX_VOCABULARY_COMMAND = "flowmark.texVocabulary"
+ANNOTATED_TEXT_COMMAND = "flowmark.annotatedText"
 
 _MAX_WORKERS = 4
 """Ruff's language server uses at most four worker threads."""
@@ -95,7 +100,7 @@ class FlowmarkLanguageServer(LanguageServer):
         # pygls applies a partial change by the lines of `str.splitlines`, which also
         # breaks a line at characters such as U+2028 that the protocol does not count as
         # line ends. A whole-text change has no positions to get wrong.
-        super().__init__(
+        super().__init__(  # pyright: ignore[reportUnknownMemberType]
             "flowmark-server",
             importlib.metadata.version("flowmark"),
             text_document_sync_kind=types.TextDocumentSyncKind.Full,
@@ -272,7 +277,11 @@ def create_server() -> FlowmarkLanguageServer:
         # The vocabulary comes from the settings alone, so the document need not be open.
         return await server.run(tex_vocabulary, DocumentJob("", _path_of(uri), await server.settings(uri)))
 
-    _ = (initialize, did_change_configuration, diagnostic, code_action, formatting, vocabulary)
+    @server.command(ANNOTATED_TEXT_COMMAND)
+    async def annotated(uri: str) -> AnnotatedText:
+        return await server.run(annotate_document, await server.job(uri))
+
+    _ = (initialize, did_change_configuration, diagnostic, code_action, formatting, vocabulary, annotated)
     return server
 
 

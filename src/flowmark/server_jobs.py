@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from flowmark.annotated_text import AnnotatedText, annotated_text
 from flowmark.config import LintConfig, find_config_file, formatting_settings, load_config, load_lint_config
 from flowmark.formats.options import FormatOptions, ListSpacing, markdown_options
 from flowmark.lint import LintDiagnostic, LintOptions, fix_text, lint_text
@@ -124,4 +125,10 @@ def tex_vocabulary(job: DocumentJob) -> dict[str, object]:
     return tex_context_vocabulary(cast(dict[str, object], tex), job.path).to_json()
 
 
-__all__ = ("DocumentJob", "DocumentJobError", "fix_document", "format_document", "lint_document", "start_worker", "tex_vocabulary")
+@_refusals()
+def annotate_document(job: DocumentJob) -> AnnotatedText:
+    """The document as a grammar checker reads it."""
+    return annotated_text(job.text)
+
+
+__all__ = ("DocumentJob", "DocumentJobError", "annotate_document", "fix_document", "format_document", "lint_document", "start_worker", "tex_vocabulary")
