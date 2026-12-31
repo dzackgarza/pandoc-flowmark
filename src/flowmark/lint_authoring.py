@@ -2161,7 +2161,30 @@ def _reference_parts(key: str) -> tuple[str, str, str] | None:
     return key[:index], key[index], key[index + 1 :]
 
 
+class _SemanticTerm(NamedTuple):
+    """A key such as `term:def:cells/morphism`: a term that a block declares."""
+
+    owner: str
+    selector: str
+
+
+def _semantic_term(key: str, data: Mapping[str, object]) -> _SemanticTerm | None:
+    prefix = data.get("term_prefix")
+    if not isinstance(prefix, str) or not prefix or not key.startswith(prefix):
+        return None
+    owner, _slash, selector = key.removeprefix(prefix).partition("/")
+    return _SemanticTerm(owner, selector) if owner else None
+
+
 def _reference_family(key: str, data: Mapping[str, object]) -> str | None:
+    """The family of a cross-reference, or None for the key of a bibliography.
+
+    A term has the family of the block that declares it. With an unknown one it
+    is still no work of a bibliography.
+    """
+    term = _semantic_term(key, data)
+    if term is not None:
+        return _reference_family(term.owner, data) or str(data["term_prefix"])
     parts = _reference_parts(key)
     if parts is None:
         return None
@@ -2348,6 +2371,9 @@ def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding
             candidates, cross_family = index.candidates(key, str(occurrence.get("family") or ""))
             likely = sorted(cross_family) or [str(choice) for choice, _distance, _index in process.extract(key, candidates, scorer=OSA.distance, limit=3)]
             start, end = _range(occurrence.get("range"))
+            # The text around the key in the source, as in `@{key}` and `@{term:key/selector}`.
+            wrapper = _mapping(occurrence.get("wrapper"))
+            before, after = str(wrapper.get("before") or "@"), str(wrapper.get("after") or "")
             findings.append(
                 RuleFinding(
                     rule,
@@ -2355,7 +2381,7 @@ def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding
                     f"Undefined reference `@{key}`." + _did_you_mean([f"@{item}" for item in likely]),
                     start,
                     end,
-                    suggestions=tuple(Suggestion(f"Use `@{item}`", f"@{item}") for item in likely),
+                    suggestions=tuple(Suggestion(f"Use `{before}{item}{after}`", f"{before}{item}{after}") for item in likely),
                     data={
                         "key": key,
                         "same_family_candidates": tuple(sorted(candidates)),
@@ -2363,7 +2389,50 @@ def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding
                     },
                 )
             )
+        findings.extend(_undeclared_terms(context, rule))
     return findings
+
+
+def _undeclared_terms(context: RuleContext, rule: str) -> Iterable[RuleFinding]:
+    """The citations of a term that its block does not declare: the export stops at them.
+
+    The snapshot gives the terms of the blocks of this document, and
+    `references.terms` those of the other documents: `{key: [selector, ...]}`.
+    """
+    data = _reference_data(context)
+    resolutions = _mapping(data.get("resolutions"))
+    declared = {str(key): set(_strings(selectors)) for key, selectors in _mapping(data.get("terms")).items()}
+    definitions = _mapping(data.get("snapshot")).get("definitions")
+    for raw in cast(Sequence[object], definitions) if isinstance(definitions, list) else ():
+        definition = _mapping(raw)
+        terms = definition.get("terms")
+        if isinstance(terms, list):
+            selectors = declared.setdefault(str(definition.get("key")), set())
+            selectors.update(str(_mapping(form).get("selector")) for form in cast(list[object], terms))
+    for placed in _citing_nodes(context):
+        for key in _cite_items(cast(Mapping[str, object], placed.node)):
+            term = _semantic_term(key, data)
+            # Without a resolution the host did not look for the block, and a missing one has its own finding.
+            if term is None or _mapping(resolutions.get(term.owner)).get("status") in (None, "missing"):
+                continue
+            selectors = declared.get(term.owner, set())
+            if term.selector in selectors:
+                continue
+            span = _key_span(context, placed, key)
+            start, end = span or (placed.start, placed.end)
+            named = sorted(selectors - {""})
+            similar = [str(name) for name, _distance, _index in process.extract(term.selector, named, scorer=OSA.distance, limit=3)]
+            base = f"{data['term_prefix']}{term.owner}"
+            known = f" It declares {', '.join(f'`{name}`' for name in named)}." if named else " It declares no terms."
+            yield RuleFinding(
+                rule,
+                "error",
+                f"The block `#{term.owner}` declares no term for `@{key}`." + known,
+                start,
+                end,
+                suggestions=tuple(Suggestion(f"Use `{base}/{name}`", "@{" + f"{base}/{name}" + "}") for name in similar) if span else (),
+                data={"key": key},
+            )
 
 
 def _cite_items(node: Mapping[str, object]) -> list[str]:
@@ -2499,20 +2568,23 @@ def _class_family_mismatch(
     places = {key: (str(_mapping(label).get("corrected")), f"in {_mapping(label).get('documentPath')}") for key, label in _misnamed_elsewhere(data).items()}
     places |= {block.key: (block.corrected, f"at line {context.text.count(chr(10), 0, block.start) + 1}") for block in blocks}
     for placed in _citing_nodes(context) if places else ():
-        for key in _cite_items(cast(Mapping[str, object], placed.node)):
+        for cited in _cite_items(cast(Mapping[str, object], placed.node)):
+            term = _semantic_term(cited, data)
+            key = cited if term is None else term.owner
             if key not in places or _reference_family(key, data) is not None:
                 continue
             corrected, place = places[key]
-            span = _key_span(context, placed, key)
+            span = _key_span(context, placed, cited)
             start, end = span or (placed.start, placed.end)
+            replacement = "@" + corrected if term is None else "@{" + cited.replace(key, corrected, 1) + "}"
             findings.append(
                 RuleFinding(
                     "reference/class-family-mismatch",
                     "error",
-                    f"`@{key}` cannot find the block `#{key}` {place}: its ID needs the prefix of its class. Use `{corrected}` there and here.",
+                    f"`@{cited}` cannot find the block `#{key}` {place}: its ID needs the prefix of its class. Use `{corrected}` there and here.",
                     start,
                     end,
-                    suggestions=(Suggestion(f"Use `@{corrected}`", f"@{corrected}"),) if span else (),
+                    suggestions=(Suggestion(f"Use `{replacement}`", replacement),) if span else (),
                     data={"key": key},
                 )
             )

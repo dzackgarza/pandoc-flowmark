@@ -677,6 +677,43 @@ def test_a_block_id_with_an_unknown_prefix_is_reported_with_the_references_to_it
     assert "far.md" in diagnostics[2].message
 
 
+def test_a_term_of_a_block_is_no_work_of_the_bibliography(tmp_path: Path) -> None:
+    """`@{term:thm:x/y}` names a term that a block declares, here or in another document."""
+    bibliography = tmp_path / "references.bib"
+    bibliography.write_text(KNOWN_BIB)
+    source = "By @{term:thm:here/one}, @{term:thm:far}, @{term:thm:far/two}, @{term:thm:far/tow}, @{term:thm:gone/x} and @{term:q:far/two}.\n"
+    gone = source.index("@{term:thm:gone/x}")
+    context: dict[str, object] = {
+        "references": {
+            **THEOREM_REFERENCES,
+            "term_prefix": "term:",
+            "bibliographies": [str(bibliography)],
+            "misnamed_labels": {"q:far": {"documentPath": "far.md", "corrected": "qst:far"}},
+            "terms": {"thm:far": ["", "two"]},
+            "resolutions": {"thm:here": {"status": "resolved"}, "thm:far": {"status": "resolved"}, "thm:gone": {"status": "missing"}},
+            "snapshot": {
+                "definitions": [{"key": "thm:here", "terms": [{"selector": ""}, {"selector": "one"}], "range": {"from": 0, "to": 0}}],
+                "occurrences": [
+                    {
+                        "key": "thm:gone",
+                        "family": "thm",
+                        "wrapper": {"before": "@{term:", "after": "/x}"},
+                        "range": {"from": gone, "to": gone + len("@{term:thm:gone/x}")},
+                    }
+                ],
+            },
+        }
+    }
+    diagnostics = [item for item in lint_text(source, options(context)) if item.rule.startswith(("reference/", "citation/"))]
+    found = {(item.rule, item.column - 1, tuple(fix.replacement for fix in item.suggestions)) for item in diagnostics}
+    missing = "reference/missing-workspace-definition"
+    assert found == {
+        (missing, source.index("@{term:thm:far/tow}"), ("@{term:thm:far/two}",)),
+        (missing, gone, ()),
+        ("reference/class-family-mismatch", source.index("@{term:q:far/two}"), ("@{term:qst:far/two}",)),
+    }
+
+
 def test_a_block_id_without_a_prefix_is_an_ordinary_anchor() -> None:
     source = "::: {.theorem #main-result}\nBody.\n:::\n\n::: {.theorem #thm:main}\nBody.\n:::\n"
     diagnostics = lint_text(source, options({"references": THEOREM_REFERENCES}))
