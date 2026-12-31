@@ -23,7 +23,7 @@ from rapidfuzz import process
 from rapidfuzz.distance import OSA
 
 import flowmark.lint_rules as core
-from flowmark.bibliography import bibliography_keys
+from flowmark.bibliography import bibliography_keys, cited_key
 from flowmark.lint_dependencies import record_glob, record_path, record_tree
 from flowmark.lint_engine import (
     LintRule,
@@ -2451,7 +2451,7 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
             )
         if rule == "citation/missing-bibliography-entry" and citation_keys is not None:
             for key, family in zip(keys, families, strict=True):
-                if family is not None or key in citation_keys:
+                if family is not None or key in citation_keys or cited_key(key) in citation_keys:
                     continue
                 key_source = "@{" + key + "}"
                 relative = cluster.find(key_source)

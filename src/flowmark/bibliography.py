@@ -6,6 +6,11 @@ CSL JSON, ``.yaml`` is CSL YAML and ``.ris`` is RIS. Converting a file to CSL
 JSON with the same reader gives exactly the keys an export of the document can
 resolve.
 
+A key can also be an authored form of another key. The catalog of the Pandoc
+configuration, ``~/.pandoc/filters/citation-forms.json``, owns these forms, and
+the citation filter of the same directory applies them to an export:
+``@stacks-04WM`` cites the work ``The25`` with a link to tag 04WM.
+
 Reading a large bibliography takes Pandoc seconds, so the keys of each file are
 cached on disk and re-read only when the file's size or modification time
 changes.
@@ -15,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import cast
@@ -52,6 +58,18 @@ def bibliography_keys(path: Path) -> frozenset[str]:
     return keys
 
 
+def cited_key(authored: str) -> str:
+    """Return the bibliography key that the authored citation key ``authored`` cites."""
+
+    catalog = record_path(Path.home() / ".pandoc" / "filters" / "citation-forms.json")
+    if not catalog.is_file():
+        return authored
+    for form in cast(list[dict[str, str]], json.loads(catalog.read_text())):
+        if re.search(form["pattern"], authored):
+            return form["key"]
+    return authored
+
+
 def _read_keys(path: Path) -> frozenset[str]:
     reader = PANDOC_BIBLIOGRAPHY_READERS.get(path.suffix.casefold())
     if reader is None:
@@ -69,4 +87,4 @@ def _read_keys(path: Path) -> frozenset[str]:
     return frozenset(str(entry["id"]) for entry in entries)
 
 
-__all__ = ("PANDOC_BIBLIOGRAPHY_READERS", "bibliography_keys")
+__all__ = ("PANDOC_BIBLIOGRAPHY_READERS", "bibliography_keys", "cited_key")

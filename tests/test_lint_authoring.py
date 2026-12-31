@@ -783,6 +783,27 @@ def test_editing_the_bibliography_file_changes_the_known_keys(tmp_path: Path) ->
     assert missing() == []
 
 
+def test_an_authored_citation_form_cites_the_work_of_its_catalog(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    filters = tmp_path / ".pandoc" / "filters"
+    filters.mkdir(parents=True)
+    (filters / "citation-forms.json").write_text(json.dumps([{"pattern": "^stacks[-]([A-Z0-9]{4})$", "key": "The25"}]))
+    bibliography = tmp_path / "references.bib"
+    context: dict[str, object] = {"references": {"bibliographies": [str(bibliography)]}}
+
+    def missing() -> list[object]:
+        diagnostics = lint_text("See [@stacks-04WM; @stacks-04].\n", options(context))
+        return [item.data["key"] for item in diagnostics if item.rule == "citation/missing-bibliography-entry"]
+
+    bibliography.write_text(KNOWN_BIB)
+    assert missing() == ["stacks-04WM", "stacks-04"]
+    bibliography.write_text("@online{The25, title={The {Stacks} project}, year={2025}}\n")
+    assert missing() == ["stacks-04"]
+
+
 def test_tikz_compile_diagnostic_is_extension_context() -> None:
     diagnostics = lint_text(
         "Text.\n",
