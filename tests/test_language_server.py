@@ -119,6 +119,20 @@ def test_a_document_gets_the_diagnostics_of_the_linter_in_editor_positions(tmp_p
     _run(path, session)
 
 
+def test_a_text_without_a_file_is_linted_and_formatted(tmp_path: Path) -> None:
+    async def session(editor: Editor) -> None:
+        editor.uri = "untitled:Untitled-1"
+        editor.open(UNKNOWN_COMMAND + "\n\n\nEnd.\n")
+        assert "tex/unknown-command" in [item.code for item in await editor.diagnostics()]
+        edits = await editor.client.text_document_formatting_async(
+            types.DocumentFormattingParams(editor.document, types.FormattingOptions(4, True)),
+        )
+        assert edits is not None
+        assert len(edits) == 1
+
+    _run(tmp_path / "unused.md", session)
+
+
 def test_a_change_of_the_document_or_the_settings_changes_the_next_answer(tmp_path: Path) -> None:
     async def session(editor: Editor) -> None:
         editor.open(UNKNOWN_COMMAND)

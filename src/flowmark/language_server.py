@@ -40,6 +40,7 @@ from lsprotocol import types
 from pebble import ProcessExpired, ProcessPool
 from pygls.exceptions import JsonRpcException
 from pygls.lsp.server import LanguageServer
+from pygls.uris import to_fs_path
 from pygls.workspace import PositionCodec, ServerTextPosition, ServerTextRange
 
 from flowmark.lint import LintDiagnostic, Severity
@@ -117,9 +118,8 @@ class FlowmarkLanguageServer(LanguageServer):
 
     async def job(self, uri: str) -> DocumentJob:
         """The document as the editor holds it now, with its settings."""
-        document = self.workspace.get_text_document(uri)
-        text = document.source
-        return DocumentJob(text, Path(document.path), await self.settings(uri))
+        text = self.workspace.get_text_document(uri).source
+        return DocumentJob(text, _path_of(uri), await self.settings(uri))
 
     async def run[T](self, work: Callable[[DocumentJob], T], job: DocumentJob) -> T:
         """Run `work` in a worker process. A cancel of this task ends that process."""
@@ -137,6 +137,11 @@ class FlowmarkLanguageServer(LanguageServer):
 
 def _request_failed(message: str) -> JsonRpcException:
     return JsonRpcException(message, code=types.LSPErrorCodes.RequestFailed.value)
+
+
+def _path_of(uri: str) -> Path | None:
+    path = to_fs_path(uri)
+    return None if path is None else Path(path)
 
 
 def _suggestion_json(suggestion: Suggestion) -> dict[str, str]:
@@ -265,8 +270,7 @@ def create_server() -> FlowmarkLanguageServer:
     @server.command(TEX_VOCABULARY_COMMAND)
     async def vocabulary(uri: str) -> dict[str, object]:
         # The vocabulary comes from the settings alone, so the document need not be open.
-        path = Path(server.workspace.get_text_document(uri).path)
-        return await server.run(tex_vocabulary, DocumentJob("", path, await server.settings(uri)))
+        return await server.run(tex_vocabulary, DocumentJob("", _path_of(uri), await server.settings(uri)))
 
     _ = (initialize, did_change_configuration, diagnostic, code_action, formatting, vocabulary)
     return server

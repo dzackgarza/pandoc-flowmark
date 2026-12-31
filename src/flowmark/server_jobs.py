@@ -36,11 +36,12 @@ class DocumentJob:
     """One document as the editor holds it."""
 
     text: str
-    path: Path
+    path: Path | None
+    """The file of the document; None for a text that has none, such as `untitled:1`."""
     settings: Mapping[str, object]
 
     def _config_file(self) -> Path | None:
-        return find_config_file(self.path.parent)
+        return find_config_file(Path.cwd() if self.path is None else self.path.parent)
 
     def lint_options(self) -> LintOptions:
         config_file = self._config_file()
@@ -111,7 +112,7 @@ def fix_document(job: DocumentJob) -> str:
 @_refusals()
 def format_document(job: DocumentJob) -> str:
     """The document after `flowmark`."""
-    return reformat_text(job.text, job.format_options(), job.path.name)
+    return reformat_text(job.text, job.format_options(), "input" if job.path is None else job.path.name)
 
 
 @_refusals()
