@@ -9,11 +9,13 @@ resolutions, bibliography keys, compiler output) arrives as plain JSON through
 
 from __future__ import annotations
 
+import functools
 import glob
 import json
 import os
 import re
 from bisect import bisect_left
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -315,13 +317,50 @@ class _MacroMatcher:
     both sides. Otherwise ``edge`` matches the fixed text of a body whose only
     argument sits at one end, which normalization cannot delimit, and
     ``argument_at_start`` says whether the argument precedes that text or
-    follows it. At most one of the two is set.
+    follows it. At most one of the two is set. ``fixed`` holds the fixed texts
+    of the body: a math region without one of them holds no occurrence.
     """
 
     definition: _MacroDefinition
     pattern: re.Pattern[str] | None
     edge: re.Pattern[str] | None
     argument_at_start: bool
+    fixed: tuple[str, ...]
+
+
+_GRAM_LENGTH = 3
+
+
+def _grams(text: str) -> frozenset[str]:
+    """Every run of `_GRAM_LENGTH` characters in `text`; a shorter text is its own gram."""
+    return frozenset(text[index : index + _GRAM_LENGTH] for index in range(max(1, len(text) - _GRAM_LENGTH + 1)))
+
+
+class _MacroMatcherIndex:
+    """The macros whose body can occur in a text, found from the text itself.
+
+    A trigram index, as in Google Code Search (Cox, "Regular Expression Matching
+    with a Trigram Index"): each matcher stands under one gram of its longest fixed
+    text, the one that the fewest matchers share, and a text asks only for the grams
+    that it holds. So a math region costs its own length and the macros that it can
+    contain, not the size of the author's macro collection.
+    """
+
+    def __init__(self, matchers: Iterable[_MacroMatcher]) -> None:
+        self._matchers: tuple[_MacroMatcher, ...] = tuple(matcher for matcher in matchers if matcher.fixed)
+        choices = [_grams(max(matcher.fixed, key=len)) for matcher in self._matchers]
+        shared = Counter(gram for grams in choices for gram in grams)
+        self._by_gram: dict[str, list[int]] = {}
+        for position, grams in enumerate(choices):
+            gram = min(grams, key=lambda item: (-len(item), shared[item], item))
+            self._by_gram.setdefault(gram, []).append(position)
+        self._lengths: tuple[int, ...] = tuple(sorted({len(gram) for gram in self._by_gram}))
+
+    def candidates(self, text: str) -> list[_MacroMatcher]:
+        """The matchers whose fixed texts all occur in `text`, in the order they were given."""
+        held = {text[index : index + length] for length in self._lengths for index in range(len(text) - length + 1)}
+        named = [self._matchers[position] for position in sorted(position for gram in held for position in self._by_gram.get(gram, ()))]
+        return [matcher for matcher in named if all(part in text for part in matcher.fixed)]
 
 
 def _section(context: RuleContext, name: str) -> Mapping[str, object]:
@@ -369,15 +408,9 @@ def _package_names_from_tex(source: str) -> tuple[set[str], set[str]]:
 
 
 def _raw_tex_fragments(context: RuleContext) -> Iterable[str]:
-    for node in walk_pandoc(context.pandoc_document):
-        if node.get("t") not in {"RawInline", "RawBlock"}:
-            continue
-        content = node.get("c")
-        if not isinstance(content, list) or len(content) != 2:
-            continue
-        format_name, source = content
-        if format_name in {"tex", "latex"} and isinstance(source, str):
-            yield source
+    for placed in core.placed_nodes(context):
+        if placed.node.get("t") in {"RawInline", "RawBlock"}:
+            yield str(cast(list[PandocJson], placed.node["c"])[1])
 
 
 _HEADER_INCLUDES_KEY = re.compile(r"^header-includes[ \t]*:", re.MULTILINE)
@@ -1376,22 +1409,29 @@ def _leading_argument_prefix(definition: _MacroDefinition) -> re.Pattern[str] | 
     return re.compile(re.escape(fixed))
 
 
-def _macro_matchers(
-    definitions: Iterable[_MacroDefinition],
-) -> tuple[_MacroMatcher, ...]:
+def _fixed_texts(definition: _MacroDefinition) -> tuple[str, ...]:
+    normalized = _normalize_tex_for_macro_match(definition.replacement).text
+    return tuple(part for part in re.split(r"#[1-9]", normalized) if part)
+
+
+@functools.lru_cache(maxsize=4)
+def _macro_matchers(definitions: tuple[_MacroDefinition, ...]) -> _MacroMatcherIndex:
+    """The matchers of one macro collection, built once for all documents that use it."""
     matchers: list[_MacroMatcher] = []
     for definition in definitions:
+        fixed = _fixed_texts(definition)
         pattern = _macro_pattern(definition)
         if pattern is not None:
-            matchers.append(_MacroMatcher(definition, pattern, None, False))
+            matchers.append(_MacroMatcher(definition, pattern, None, False, fixed))
             continue
         trailing = _trailing_argument_prefix(definition)
         if trailing is not None:
-            matchers.append(_MacroMatcher(definition, None, trailing, False))
+            matchers.append(_MacroMatcher(definition, None, trailing, False, fixed))
             continue
         leading = _leading_argument_prefix(definition)
-        matchers.append(_MacroMatcher(definition, None, leading, leading is not None))
-    return tuple(matchers)
+        if leading is not None:
+            matchers.append(_MacroMatcher(definition, None, leading, True, fixed))
+    return _MacroMatcherIndex(matchers)
 
 
 def _macro_proposals(
@@ -1501,6 +1541,7 @@ def _unknown_tex_commands(
     package_commands, _active_packages = _texstudio_vocabulary(context, _tex(context))
     user_commands = known - package_commands
     aliases = _macro_aliases(context)
+    similar_commands: dict[str, list[str]] = {}
 
     findings: list[RuleFinding] = []
     seen: set[int] = set()
@@ -1535,7 +1576,9 @@ def _unknown_tex_commands(
                     "providers": providers,
                 }
             else:
-                similar = _similar_names(command, known, user_commands)
+                if command not in similar_commands:
+                    similar_commands[command] = _similar_names(command, known, user_commands)
+                similar = similar_commands[command]
                 message = f"Undefined control sequence `{command}`: no loaded package, macro " + "file, or definition in this document provides it." + _did_you_mean(similar)
                 suggestions = tuple(Suggestion(f"Use `{name}`", name) for name in similar)
                 data = {"command": command, "kind": "unknown"}
@@ -1680,10 +1723,18 @@ def _notation_consistency(
     return findings
 
 
-def _user_macro_candidates(
-    context: RuleContext,
-    _options: Mapping[str, object],
-) -> Iterable[RuleFinding]:
+def _contained_spans(spans: Iterable[tuple[int, int]]) -> set[tuple[int, int]]:
+    """The spans that lie inside another one, found in one pass from the outermost inwards."""
+    contained: set[tuple[int, int]] = set()
+    reached = -1
+    for start, end in sorted(spans, key=lambda span: (span[0], -span[1])):
+        if end <= reached:
+            contained.add((start, end))
+        reached = max(reached, end)
+    return contained
+
+
+def _user_macro_candidates(context: RuleContext, _options: Mapping[str, object]) -> Iterable[RuleFinding]:
     """Per matched source span: macro name -> (definition, concrete invocation).
     The invocation is None when an argument cannot be recovered from the match.
 
@@ -1699,17 +1750,15 @@ def _user_macro_candidates(
         if not normalized.text:
             continue
         control_word_interiors = frozenset(offset for command in _CONTROL_WORD.finditer(source) for offset in range(command.start() + 1, command.end()))
-        for matcher in matchers:
+        for matcher in matchers.candidates(normalized.text):
             for source_from, source_to, invocation in _macro_proposals(matcher, source, normalized, control_word_interiors):
                 span_candidates.setdefault((start + source_from, start + source_to), {})[matcher.definition.name] = (matcher.definition, invocation)
 
     findings: list[RuleFinding] = []
-    spans = sorted(span_candidates)
-    for authored_from, authored_to in spans:
+    contained = _contained_spans(span_candidates)
+    for authored_from, authored_to in sorted(span_candidates):
         candidates_by_name = span_candidates[(authored_from, authored_to)]
-        if all(definition.argument_count == 0 for definition, _invocation in candidates_by_name.values()) and any(
-            outer_from <= authored_from and authored_to <= outer_to and (outer_from, outer_to) != (authored_from, authored_to) for outer_from, outer_to in spans
-        ):
+        if (authored_from, authored_to) in contained and all(definition.argument_count == 0 for definition, _invocation in candidates_by_name.values()):
             continue
         names = sorted(candidates_by_name)
         replacements = [f"`{candidates_by_name[name][1] or _macro_invocation(candidates_by_name[name][0])}`" for name in names]
@@ -1948,24 +1997,14 @@ def _raw_tex_regions(context: RuleContext) -> list[tuple[int, int]]:
     if isinstance(cached, list):
         return cast(list[tuple[int, int]], cached)
     regions: list[tuple[int, int]] = []
-    cursor = 0
-    for node in walk_pandoc(context.pandoc_document):
-        if node.get("t") not in {"RawInline", "RawBlock"}:
+    for placed in core.placed_nodes(context):
+        if placed.node.get("t") not in {"RawInline", "RawBlock"}:
             continue
-        content = node.get("c")
-        if not isinstance(content, list) or len(content) != 2:
-            continue
-        fmt, raw = content
-        format_name = fmt.get("c") if isinstance(fmt, dict) else fmt
-        if format_name not in {"tex", "latex"} or not isinstance(raw, str) or not raw:
-            continue
-        found = context.text.find(raw, cursor)
-        if found < 0:
-            found = context.text.find(raw)
-        if found < 0:
-            continue
-        regions.append((found, found + len(raw)))
-        cursor = found + len(raw)
+        raw = cast(list[PandocJson], placed.node["c"])[1]
+        assert isinstance(raw, str), "Pandoc writes raw TeX as text"
+        found = context.text.find(raw, placed.start, placed.end) if raw else -1
+        if found >= 0:
+            regions.append((found, found + len(raw)))
     context.cache["authoring/raw-tex-regions"] = regions
     return regions
 
@@ -2150,8 +2189,8 @@ def _div_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     proof = set(_strings(data.get("proof_div_classes")))
     theorem_families = set(_strings(data.get("theorem_families")))
     findings: list[RuleFinding] = []
-    cursor = 0
-    for node in walk_pandoc(context.pandoc_document):
+    for placed in core.placed_nodes(context):
+        node = placed.node
         if node.get("t") != "Div":
             continue
         content = node.get("c")
@@ -2164,17 +2203,8 @@ def _div_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
         classes = [item.casefold() for item in authored_classes]
         refs = [item for item in classes if item in referenceable]
         proofs = [item for item in classes if item in proof]
-        needles = tuple(
-            item
-            for item in (
-                f"#{identifier}" if identifier else "",
-                *(f".{class_name}" for class_name in authored_classes),
-            )
-            if item
-        )
-        start, end = core.locate_after(context.text, needles or (":::",), cursor)
-        if end > start:
-            cursor = end
+        needles = tuple(item for item in (f"#{identifier}" if identifier else "", *(f".{class_name}" for class_name in authored_classes)) if item)
+        start, end = placed.locate(context.text, needles or (":::",))
         if rule == "reference/multiple-theorem-classes" and len(refs) > 1:
             findings.append(
                 RuleFinding(
@@ -2225,6 +2255,51 @@ def _div_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
                     )
                 )
     return findings
+
+
+def _reference_remainder(key: str) -> str:
+    """The part of a reference key after its family prefix, without case."""
+    parts = _reference_parts(key)
+    return (parts[2] if parts else key).casefold()
+
+
+def _reference_tokens(remainder: str) -> frozenset[str]:
+    return frozenset(re.split(r"[:_-]+", remainder))
+
+
+class _ReferenceIndex:
+    """The defined references, by the words and the family of their keys."""
+
+    def __init__(self, resolutions: Mapping[str, object], data: Mapping[str, object]) -> None:
+        self._keys: list[str] = []
+        self._by_word: dict[tuple[str, str], list[int]] = {}
+        self._by_remainder: dict[str, list[tuple[int, str]]] = {}
+        self._found: dict[tuple[str, str], tuple[list[str], list[str]]] = {}
+        for raw_key, resolution in resolutions.items():
+            if _mapping(resolution).get("status") == "missing":
+                continue
+            key = str(raw_key)
+            family = _reference_family(key, data)
+            if family is None:
+                continue
+            position = len(self._keys)
+            self._keys.append(key)
+            remainder = _reference_remainder(key)
+            self._by_remainder.setdefault(remainder, []).append((position, family))
+            for word in _reference_tokens(remainder):
+                self._by_word.setdefault((family, word), []).append(position)
+
+    def candidates(self, key: str, family: str) -> tuple[list[str], list[str]]:
+        """The keys of `family` that share a word with `key`, and the keys of other families with the same rest."""
+        asked = (key, family)
+        if asked not in self._found:
+            remainder = _reference_remainder(key)
+            shared = {position for word in _reference_tokens(remainder) for position in self._by_word.get((family, word), ())}
+            self._found[asked] = (
+                [self._keys[position] for position in sorted(shared)],
+                [self._keys[position] for position, other in self._by_remainder.get(remainder, ()) if other != family],
+            )
+        return self._found[asked]
 
 
 def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
@@ -2285,30 +2360,14 @@ def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding
 
     occurrences = snapshot.get("occurrences")
     if rule == "reference/missing-workspace-definition" and isinstance(occurrences, Sequence) and not isinstance(occurrences, str):
+        index = _ReferenceIndex(resolutions, data)
         for raw in occurrences:
             occurrence = _mapping(raw)
             key = str(occurrence.get("key") or "")
             resolution = _mapping(resolutions.get(key))
             if resolution.get("status") != "missing":
                 continue
-            family = str(occurrence.get("family") or "")
-            parts = _reference_parts(key)
-            remainder = (parts[2] if parts else key).casefold()
-            candidates: list[str] = []
-            cross_family: list[str] = []
-            tokens = set(re.split(r"[:_-]+", remainder))
-            for candidate_key, raw_resolution in resolutions.items():
-                candidate = str(candidate_key)
-                candidate_resolution = _mapping(raw_resolution)
-                if candidate == key or candidate_resolution.get("status") == "missing":
-                    continue
-                candidate_family = _reference_family(candidate, data)
-                candidate_parts = _reference_parts(candidate)
-                candidate_remainder = (candidate_parts[2] if candidate_parts else candidate).casefold()
-                if candidate_family == family and any(token in tokens for token in re.split(r"[:_-]+", candidate_remainder)):
-                    candidates.append(candidate)
-                elif candidate_family and candidate_family != family and candidate_remainder == remainder:
-                    cross_family.append(candidate)
+            candidates, cross_family = index.candidates(key, str(occurrence.get("family") or ""))
             likely = sorted(cross_family) or [str(choice) for choice, _distance, _index in process.extract(key, candidates, scorer=OSA.distance, limit=3)]
             start, end = _range(occurrence.get("range"))
             findings.append(
@@ -2408,22 +2467,15 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     data = _reference_data(context)
     citation_keys = _citation_keys(context) if rule == "citation/missing-bibliography-entry" else None
     findings: list[RuleFinding] = []
-    cursor = 0
-    for node in walk_pandoc(context.pandoc_document):
+    similar_keys: dict[str, list[str]] = {}
+    for placed in core.placed_nodes(context):
+        node = placed.node
         if node.get("t") != "Cite":
             continue
         node_mapping = cast(Mapping[str, object], node)
         keys = _cite_items(node_mapping)
         cluster = _cite_source(node_mapping)
-        start = context.text.find(cluster, cursor) if cluster else -1
-        if start < 0 and cluster:
-            start = context.text.find(cluster)
-        if start < 0:
-            start = cursor
-            end = cursor
-        else:
-            end = start + len(cluster)
-            cursor = end
+        start, end = placed.locate(context.text, (cluster,))
         families = [_reference_family(key, data) for key in keys]
         supported = sum(family is not None for family in families)
         if rule == "citation/mixed-reference-types" and supported > 0 and supported < len(keys):
@@ -2459,7 +2511,9 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
                     key_source = "@" + key
                     relative = cluster.find(key_source)
                 key_start = start if relative < 0 else start + relative
-                similar = _similar_names(key, citation_keys, frozenset())
+                if key not in similar_keys:
+                    similar_keys[key] = _similar_names(key, citation_keys, frozenset())
+                similar = similar_keys[key]
                 braced = key_source.startswith("@{")
                 suggestions = (
                     tuple(
@@ -2497,8 +2551,8 @@ def _wikilink_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     """
     resolutions = _mapping(_wikilinks(context).get("resolutions"))
     findings: list[RuleFinding] = []
-    cursor = 0
-    for node in walk_pandoc(context.pandoc_document):
+    for placed in core.placed_nodes(context):
+        node = placed.node
         if node.get("t") != "Link":
             continue
         content = node.get("c")
@@ -2517,12 +2571,11 @@ def _wikilink_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
         name = target[0].split("#", 1)[0].strip()
         if not name:
             continue
-        opener = context.text.find("[[" + name, cursor)
+        opener = context.text.find("[[" + name, placed.start, placed.end)
         if opener < 0:
             continue
         start = opener + 2
         end = start + len(name)
-        cursor = end
         resolution = _mapping(resolutions.get(name))
         status = resolution.get("status")
         if rule == "link/missing-wikilink-target" and status == "missing":

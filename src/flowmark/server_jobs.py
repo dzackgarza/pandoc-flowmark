@@ -23,6 +23,7 @@ from flowmark.config import LintConfig, find_config_file, formatting_settings, l
 from flowmark.formats.options import FormatOptions, ListSpacing, markdown_options
 from flowmark.lint import LintDiagnostic, LintOptions, fix_text, lint_text
 from flowmark.lint_authoring import tex_context_vocabulary
+from flowmark.reading_cache import forget_large_readings
 from flowmark.reformat_api import reformat_text
 
 EDITOR_SETTINGS = "editor settings"
@@ -91,32 +92,35 @@ _REFUSALS = (ValueError, RuntimeError, OSError, ImportError)
 
 
 @contextmanager
-def _refusals() -> Generator[None]:
+def _job() -> Generator[None]:
+    """One job of a worker: a refusal becomes its answer, and the worker stays small."""
     try:
         yield
     except _REFUSALS as error:
         raise DocumentJobError(str(error) or type(error).__name__) from error
+    finally:
+        forget_large_readings()
 
 
-@_refusals()
+@_job()
 def lint_document(job: DocumentJob) -> list[LintDiagnostic]:
     """The diagnostics of `flowmark-lint` for the document."""
     return lint_text(job.text, job.lint_options(), source_path=job.path)
 
 
-@_refusals()
+@_job()
 def fix_document(job: DocumentJob) -> str:
     """The document after `flowmark-lint --fix`."""
     return fix_text(job.text, job.lint_options(), source_path=job.path).text
 
 
-@_refusals()
+@_job()
 def format_document(job: DocumentJob) -> str:
     """The document after `flowmark`."""
     return reformat_text(job.text, job.format_options(), "input" if job.path is None else job.path.name)
 
 
-@_refusals()
+@_job()
 def tex_vocabulary(job: DocumentJob) -> dict[str, object]:
     """The answer of `flowmark-lint --tex-vocabulary --format json` for the document."""
     tex = job.lint_options().context.get("tex", {})
@@ -125,7 +129,7 @@ def tex_vocabulary(job: DocumentJob) -> dict[str, object]:
     return tex_context_vocabulary(cast(dict[str, object], tex), job.path).to_json()
 
 
-@_refusals()
+@_job()
 def annotate_document(job: DocumentJob) -> AnnotatedText:
     """The document as a grammar checker reads it."""
     return annotated_text(job.text)

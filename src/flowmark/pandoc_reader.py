@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import functools
 import json
 import os
@@ -13,6 +14,7 @@ from typing import cast
 
 from flowmark.lint_dependencies import record_path
 from flowmark.pandoc_dialect import PANDOC_FORMAT
+from flowmark.reading_cache import kept_reading
 
 PandocJson = str | int | float | bool | None | list["PandocJson"] | dict[str, "PandocJson"]
 
@@ -31,40 +33,33 @@ class PandocResourceError(PandocParseError):
 
 PANDOC_PARSE_TIMEOUT_SECONDS = 10
 PANDOC_HEAP_LIMIT_MIB = 512
-
-READINGS_KEPT = 8
+PANDOC_PARSE_SECONDS_PER_MILLION_CHARACTERS = 60
+PANDOC_HEAP_MIB_PER_MILLION_CHARACTERS = 512
 """
-How many texts each cached reading holds. The rules and passes of one run ask for the
-same text many times, and a worker of `flowmark-server` lints a text again when only
-its context has changed. A worker stays alive, so what it keeps has to stay small.
+Pandoc reads ordinary Markdown in time and memory proportional to its length, and the
+limits exist for the inputs that it does not (jgm/pandoc#1735). So they grow with the
+text: one fixed limit is too much for a crafted page and too little for a book.
 """
 
 
 def run_pandoc_reader(
-    pandoc_exe: str,
-    reader_format: str,
-    source: str,
-    *,
-    timeout_seconds: float = PANDOC_PARSE_TIMEOUT_SECONDS,
-    heap_limit_mib: int = PANDOC_HEAP_LIMIT_MIB,
+    pandoc_exe: str, reader_format: str, source: str, *, timeout_seconds: float | None = None, heap_limit_mib: int | None = None
 ) -> subprocess.CompletedProcess[str]:
     """Run the exact Markdown reader with independent time and GHC heap limits.
+
+    Without a given limit, each one is that of a text of this length.
 
     The heap bound is not a bound on total process RSS. Invoke the native
     Pandoc executable directly, without moving it out of the caller's process
     group: an editor cancelling Flowmark must also reach its Pandoc child.
     subprocess.run kills and waits for that child on timeout.
     """
-    command = [
-        pandoc_exe,
-        "+RTS",
-        f"-M{heap_limit_mib}M",
-        "-RTS",
-        "-f",
-        reader_format,
-        "-t",
-        "json",
-    ]
+    millions = len(source) / 1_000_000
+    if timeout_seconds is None:
+        timeout_seconds = PANDOC_PARSE_TIMEOUT_SECONDS + PANDOC_PARSE_SECONDS_PER_MILLION_CHARACTERS * millions
+    if heap_limit_mib is None:
+        heap_limit_mib = PANDOC_HEAP_LIMIT_MIB + round(PANDOC_HEAP_MIB_PER_MILLION_CHARACTERS * millions)
+    command = [pandoc_exe, "+RTS", f"-M{heap_limit_mib}M", "-RTS", "-f", reader_format, "-t", "json"]
     try:
         result = subprocess.run(
             command,
@@ -75,7 +70,7 @@ def run_pandoc_reader(
             timeout=timeout_seconds,
         )
     except subprocess.TimeoutExpired as error:
-        raise PandocResourceError(f"Pandoc Markdown reader exceeded its {timeout_seconds:g} second time limit; no complete parse is available.") from error
+        raise PandocResourceError(f"Pandoc Markdown reader exceeded its {timeout_seconds:.0f} second time limit; no complete parse is available.") from error
     if result.returncode == 251 and "heap exhausted" in result.stderr.casefold():
         raise PandocResourceError(f"Pandoc Markdown reader exceeded its {heap_limit_mib} MiB heap limit; no complete parse is available.")
     if result.returncode != 0 and not result.stderr.strip():
@@ -111,7 +106,7 @@ def pandoc_executable() -> str:
     return executable
 
 
-@functools.lru_cache(maxsize=READINGS_KEPT)
+@kept_reading
 def reader_json(pandoc_exe: str, reader_format: str, source: str) -> str:
     """
     Pandoc's JSON reading of `source`. Formatting passes that change nothing leave
@@ -138,7 +133,7 @@ def read_source_ast(source: str, pandoc_exe: str) -> PandocJson:
     return ast
 
 
-@functools.lru_cache(maxsize=READINGS_KEPT)
+@kept_reading
 def located_source_nodes(source: str, pandoc_exe: str) -> tuple[LocatedNode, ...]:
     """
     `located_nodes` of `read_source_ast(source, pandoc_exe)`, read once for each
@@ -148,8 +143,8 @@ def located_source_nodes(source: str, pandoc_exe: str) -> tuple[LocatedNode, ...
     These are the nodes of the body. The reader counts the positions inside a metadata
     value from the start of that value, so they are no places in `source`.
     """
-    document = cast(dict[str, PandocJson], read_source_ast(source, pandoc_exe))
-    return tuple(located_nodes(document["blocks"]))
+    document = cast(dict[str, PandocJson], json.loads(reader_json(pandoc_exe, PANDOC_FORMAT + "+sourcepos", source)))
+    return tuple(located_nodes(document["blocks"], source.split("\n")))
 
 
 def _settle_ranges(value: PandocJson, lines: list[str]) -> None:
@@ -165,26 +160,7 @@ def _settle_ranges(value: PandocJson, lines: list[str]) -> None:
       next line, as Pandoc writes every block that ends before a line break it has
       read, so a block's end line is always the line after its last.
     """
-    position = source_position(value)
-    if position is not None and isinstance(value, dict):
-        start, end = position.start, position.end
-        start, end = character_point(start, lines), character_point(end, lines)
-        if start != end and start.line <= len(lines):
-            line = lines[start.line - 1]
-            column = start.column
-            while column <= len(line) and line[column - 1] == "\r":
-                column += 1
-            start = SourcePoint(start.line, column)
-        eof = (len(lines), len(lines[-1]) + 1)
-        if (start.line, start.column) <= eof < (end.line, end.column):
-            end = SourcePoint(*eof)
-        if value.get("t") == "Div" and end.column > 1 and end.line <= len(lines) and end.column == len(lines[end.line - 1].rstrip("\r")) + 1:
-            end = SourcePoint(end.line + 1, 1)
-        if SourceRange(start, end) != position:
-            content = cast(list[PandocJson], value["c"])
-            attributes = cast(list[PandocJson], cast(list[PandocJson], content[0])[2])
-            entry = cast(list[PandocJson], attributes[0])
-            entry[1] = f"{start.line}:{start.column}-{end.line}:{end.column}"
+    _ = _settled_position(value, lines)
     if isinstance(value, dict):
         for child in value.values():
             _settle_ranges(child, lines)
@@ -193,21 +169,60 @@ def _settle_ranges(value: PandocJson, lines: list[str]) -> None:
             _settle_ranges(child, lines)
 
 
+def _settled_position(value: PandocJson, lines: list[str]) -> SourceRange | None:
+    """Settle the range of one node, as `_settle_ranges` says, and return it."""
+    position = source_position(value)
+    if position is None:
+        return None
+    node = cast(dict[str, PandocJson], value)
+    start, end = (character_point(position.start, lines), character_point(position.end, lines))
+    if start != end and start.line <= len(lines):
+        line = lines[start.line - 1]
+        column = start.column
+        while column <= len(line) and line[column - 1] == "\r":
+            column += 1
+        start = SourcePoint(start.line, column)
+    eof = (len(lines), len(lines[-1]) + 1)
+    if (start.line, start.column) <= eof < (end.line, end.column):
+        end = SourcePoint(*eof)
+    if node.get("t") == "Div" and end.column > 1 and end.line <= len(lines) and end.column == len(lines[end.line - 1].rstrip("\r")) + 1:
+        end = SourcePoint(end.line + 1, 1)
+    settled = SourceRange(start, end)
+    if settled != position:
+        content = cast(list[PandocJson], node["c"])
+        attributes = cast(list[PandocJson], cast(list[PandocJson], content[0])[2])
+        entry = cast(list[PandocJson], attributes[0])
+        entry[1] = f"{start.line}:{start.column}-{end.line}:{end.column}"
+    return settled
+
+
 _TAB_STOP = 4
 """Pandoc's tab stop for source positions (`Text.Pandoc.Sources.updateSourcePos`)."""
 
 
-def _character_column(line: str, column: int) -> int:
-    """The 1-based character column of Pandoc's tab-expanded `column` in `line`."""
+@functools.lru_cache(maxsize=8)
+def _expanded_columns(line: str) -> tuple[int, ...]:
+    """The 1-based column at which Pandoc sees each character of `line`, and its end.
+
+    A line has many nodes, which come one after another, so its columns are counted once.
+    """
     expanded = 1
-    for index, char in enumerate(line):
-        if expanded >= column:
-            return index + 1
+    columns: list[int] = []
+    for char in line:
+        columns.append(expanded)
         if char == "\t":
             expanded += _TAB_STOP - (expanded - 1) % _TAB_STOP
         elif char != "\r":
             expanded += 1
-    return len(line) + 1 + max(0, column - expanded)
+    columns.append(expanded)
+    return tuple(columns)
+
+
+def _character_column(line: str, column: int) -> int:
+    """The 1-based character column of Pandoc's tab-expanded `column` in `line`."""
+    columns = _expanded_columns(line)
+    index = bisect.bisect_left(columns, column)
+    return index + 1 if index < len(columns) else len(line) + 1 + column - columns[-1]
 
 
 def character_point(point: SourcePoint, lines: list[str]) -> SourcePoint:
@@ -245,8 +260,11 @@ def source_position(value: PandocJson) -> SourceRange | None:
     return SourceRange(_point(start), _point(end))
 
 
-def located_nodes(value: PandocJson) -> list[LocatedNode]:
+def located_nodes(value: PandocJson, unsettled_lines: list[str] | None = None) -> list[LocatedNode]:
     """Return source annotated blocks and inlines in document order.
+
+    The lines of the text are given for a tree whose ranges are still as Pandoc wrote
+    them: the same walk then settles them.
 
     A bracketed literal can have several individually sourced children,
     while its own delimiters have no child positions. Retain that span.
@@ -254,7 +272,7 @@ def located_nodes(value: PandocJson) -> list[LocatedNode]:
     nodes: list[LocatedNode] = []
 
     def visit(item: PandocJson, ancestors: tuple[str, ...]) -> None:
-        position = source_position(item)
+        position = source_position(item) if unsettled_lines is None else _settled_position(item, unsettled_lines)
         if position is not None:
             wrapper = cast(dict[str, PandocJson], item)
             content = cast(list[PandocJson], wrapper["c"])

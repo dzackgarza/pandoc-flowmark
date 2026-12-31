@@ -8,19 +8,14 @@ syntax and must not produce a correctness diagnostic.
 
 from __future__ import annotations
 
-import functools
 import json
 import re
 from dataclasses import dataclass
 from typing import Literal, cast
 
 from flowmark.pandoc_dialect import PANDOC_LINT_FORMAT
-from flowmark.pandoc_reader import (
-    READINGS_KEPT,
-    PandocUnavailableError,
-    pandoc_executable,
-    run_pandoc_reader,
-)
+from flowmark.pandoc_reader import PandocUnavailableError, pandoc_executable, run_pandoc_reader
+from flowmark.reading_cache import kept_reading
 
 type PandocJson = str | int | float | bool | None | list[PandocJson] | dict[str, PandocJson]
 
@@ -98,7 +93,7 @@ def _messages(stderr: str, unmarked: PandocSeverity) -> tuple[PandocMessage, ...
     return tuple(result)
 
 
-@functools.lru_cache(maxsize=READINGS_KEPT)
+@kept_reading
 def _lint_reading(pandoc_exe: str, text: str) -> tuple[str | None, tuple[PandocMessage, ...]]:
     """Pandoc's JSON reading of `text`, or None where Pandoc refuses it, and its messages."""
     completed = run_pandoc_reader(pandoc_exe, PANDOC_LINT_FORMAT, text)

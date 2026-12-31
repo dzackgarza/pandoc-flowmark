@@ -14,12 +14,12 @@ by the caller.
 
 from __future__ import annotations
 
-import functools
 import mimetypes
 import re
 import unicodedata
-from bisect import bisect_right
-from collections.abc import Iterable, Mapping, Sequence
+from bisect import bisect_left, bisect_right
+from collections import deque
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
@@ -27,30 +27,12 @@ from typing import cast
 from urllib.parse import unquote, urlsplit
 
 from flowmark.lint_dependencies import record_path
-from flowmark.lint_engine import (
-    LintRule,
-    RuleCheck,
-    RuleContext,
-    RuleFinding,
-    RuleLevel,
-    RuleRegistry,
-    Suggestion,
-)
-from flowmark.pandoc_lint import (
-    PandocJson,
-    pandoc_plain,
-    parse_pandoc_for_lint,
-    walk_pandoc,
-)
-from flowmark.pandoc_reader import (
-    READINGS_KEPT,
-    LocatedNode,
-    SourceRange,
-    located_source_nodes,
-    pandoc_executable,
-    source_position,
-)
+from flowmark.lint_engine import LintRule, RuleCheck, RuleContext, RuleFinding, RuleLevel, RuleRegistry, Suggestion
+from flowmark.pandoc_lint import PandocJson, pandoc_plain, parse_pandoc_for_lint, walk_pandoc
+from flowmark.pandoc_reader import LocatedNode, SourceRange, located_source_nodes, pandoc_executable, source_position
 from flowmark.pandoc_source import dropped_pipe_table_cells
+from flowmark.reading_cache import kept_reading
+from flowmark.source_index import BoundaryIndex, LineIndex, SpanIndex
 
 
 class StyleRule(StrEnum):
@@ -107,6 +89,7 @@ _UNTYPED_MAP_NOUN = re.compile(
     r"the carrier morphism)\b",
     re.IGNORECASE,
 )
+_OF = re.compile(r"\s+of\b", re.IGNORECASE)
 _TYPED_ARROW = re.compile(
     r"\\(?:to|rightarrow|longrightarrow|hookrightarrow|longhookrightarrow|"
     r"twoheadrightarrow|mapsto|longmapsto|xrightarrow|xhookrightarrow)\b|"
@@ -456,7 +439,8 @@ def _mark(protected: bytearray, start: int, end: int) -> None:
     protected[start:end] = b"\x01" * (end - start)
 
 
-_RAW_TEX_COMMAND = re.compile(r"\\[a-zA-Z]+(?:\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})+")
+_TEX_COMMAND_WITH_GROUP = re.compile(r"\\[a-zA-Z]+(?=\{)")
+_RAW_TEX_GROUP_DEPTH = 3
 
 
 def _build_protected_map(text: str, frontmatter: _Frontmatter | None) -> bytearray:
@@ -475,9 +459,39 @@ def _build_protected_map(text: str, frontmatter: _Frontmatter | None) -> bytearr
     for start, end in _footnote_labels(text):
         _mark(protected, start, end)
 
-    for match in _RAW_TEX_COMMAND.finditer(text):
-        _mark(protected, match.start(), match.end())
+    for start, end in _raw_tex_commands(text):
+        _mark(protected, start, end)
     return protected
+
+
+def _raw_tex_commands(text: str) -> list[tuple[int, int]]:
+    """Each control word with the brace groups that follow it, groups nested at most three deep."""
+    groups: dict[int, tuple[int, int]] = {}
+    """End and nesting depth of each closed brace group, by its opening offset."""
+    open_groups: list[list[int]] = []
+    for brace in re.finditer(r"[{}]", text):
+        if brace.group() == "{":
+            open_groups.append([brace.start(), 1])
+        elif open_groups:
+            opening, depth = open_groups.pop()
+            groups[opening] = (brace.end(), depth)
+            if open_groups:
+                open_groups[-1][1] = max(open_groups[-1][1], depth + 1)
+    commands: list[tuple[int, int]] = []
+    reached = 0
+    for command in _TEX_COMMAND_WITH_GROUP.finditer(text):
+        if command.start() < reached:
+            continue
+        end = command.end()
+        while (group := groups.get(end)) is not None and group[1] <= _RAW_TEX_GROUP_DEPTH:
+            end = group[0]
+        if end > command.end():
+            commands.append((command.start(), end))
+            reached = end
+    return commands
+
+
+_FOOTNOTE_MARKER_WITH_COLON = re.compile(r"(?P<marker>\[\^[^\]\s]+\]):")
 
 
 def _footnote_labels(text: str) -> list[tuple[int, int]]:
@@ -494,8 +508,7 @@ def _footnote_labels(text: str) -> list[tuple[int, int]]:
         if node.get("t") == "Note" and text.startswith("[^", start):
             labels.append((start, end))
             markers.add(text[start:end])
-    for marker in markers:
-        labels.extend((match.start(), match.end()) for match in re.finditer(re.escape(marker + ":"), text))
+    labels.extend((match.start(), match.end()) for match in _FOOTNOTE_MARKER_WITH_COLON.finditer(text) if match.group("marker") in markers)
     return labels
 
 
@@ -510,7 +523,7 @@ def _build_literal_protected_map(text: str, frontmatter: _Frontmatter | None) ->
     return protected
 
 
-@functools.lru_cache(maxsize=READINGS_KEPT)
+@kept_reading
 def _located_spans(text: str) -> tuple[tuple[LocatedNode, int, int], ...]:
     """Each source node of `text` with its offsets, computed once for all rules."""
     starts = [line.start for line in _lines(text)] + [len(text)]
@@ -524,7 +537,7 @@ def _located_spans(text: str) -> tuple[tuple[LocatedNode, int, int], ...]:
     )
 
 
-@functools.lru_cache(maxsize=READINGS_KEPT)
+@kept_reading
 def _pandoc_source_spans(text: str) -> tuple[tuple[dict[str, PandocJson], int, int], ...]:
     """Each Pandoc node with its source offsets, from pandoc-flowmark's positions."""
     return tuple((located.node, start, end) for located, start, end in _located_spans(text))
@@ -551,7 +564,7 @@ def _is_literal_inline(node: dict[str, PandocJson]) -> bool:
     return kind in {"RawInline", "RawBlock"} and isinstance(content, list) and content[0] == "html"
 
 
-@functools.lru_cache(maxsize=READINGS_KEPT)
+@kept_reading
 def _math_regions(text: str) -> tuple[tuple[int, int], ...]:
     """Source span of the TeX inside each Pandoc ``Math`` node, delimiters excluded."""
     regions: list[tuple[int, int]] = []
@@ -752,9 +765,9 @@ def _tikz_environment_findings(text: str, literal: bytearray) -> list[RuleFindin
     """Report diagram environments embedded in Markdown math."""
 
     findings: list[RuleFinding] = []
-    math = _math_regions(text)
+    math = SpanIndex(_math_regions(text))
     for match in _TIKZ_ENVIRONMENT.finditer(text):
-        if _overlaps(literal, match.start(), match.end()) or not any(start <= match.start() < end for start, end in math):
+        if _overlaps(literal, match.start(), match.end()) or not math.holds(match.start()):
             continue
         environment = match.group("name")
         findings.append(
@@ -823,10 +836,16 @@ def _display_math_economy_findings(text: str) -> list[RuleFinding]:
     return findings
 
 
+_SEQUENCE_NAME = re.compile(r"\b(?:short\s+)?(?:exact|kernel|cokernel|fiber|cofiber)\s+sequence\b", re.IGNORECASE)
+
+
 def _inline_structural_sequence_findings(text: str) -> list[RuleFinding]:
     """Exact and related structural sequences belong in display math."""
 
     findings: list[RuleFinding] = []
+    sentences = BoundaryIndex(text, r"[.?!;]")
+    announced = [(match.start(), match.end()) for match in _SEQUENCE_NAME.finditer(text)]
+    announced_ends = [end for _start, end in announced]
     for node, start, end in _pandoc_source_spans(text):
         if node.get("t") != "Math":
             continue
@@ -834,29 +853,13 @@ def _inline_structural_sequence_findings(text: str) -> list[RuleFinding]:
         if not isinstance(content, list) or len(content) != 2 or not isinstance(content[0], dict) or content[0].get("t") != "InlineMath" or not isinstance(content[1], str):
             continue
         body = content[1].strip()
-        arrow_count = len(
-            re.findall(
-                r"\\(?:too|to|longrightarrow|xrightarrow|injects|twoheadrightarrow)\b",
-                body,
-            )
-        )
-        sentence_start = max(
-            (text.rfind(delimiter, 0, start) for delimiter in (".", "?", "!", ";")),
-            default=-1,
-        )
-        preceding_context = text[sentence_start + 1 : start].lower()
+        arrow_count = len(re.findall(r"\\(?:too|to|longrightarrow|xrightarrow|injects|twoheadrightarrow)\b", body))
+        sentence_start, _sentence_end = sentences.around(start, end)
+        last_announced = bisect_right(announced_ends, start) - 1
         structural_sequence = arrow_count >= 2 and (
             re.match(r"^\s*0(?:\s|\\)", body) is not None
-            or re.search(
-                r"\\(?:too|to|longrightarrow|xrightarrow|injects|twoheadrightarrow)\s*0[.,;:]?\s*$",
-                body,
-            )
-            is not None
-            or re.search(
-                r"\b(?:short\s+)?(?:exact|kernel|cokernel|fiber|cofiber)\s+sequence\b",
-                preceding_context,
-            )
-            is not None
+            or re.search(r"\\(?:too|to|longrightarrow|xrightarrow|injects|twoheadrightarrow)\s*0[.,;:]?\s*$", body) is not None
+            or (last_announced >= 0 and announced[last_announced][0] >= sentence_start)
         )
         if not structural_sequence:
             continue
@@ -872,40 +875,17 @@ def _inline_structural_sequence_findings(text: str) -> list[RuleFinding]:
     return findings
 
 
-def _clause_span(text: str, start: int, end: int) -> tuple[int, int]:
-    left = max(
-        (text.rfind(delimiter, 0, start) for delimiter in (".", "?", "!", ";", "\n")),
-        default=-1,
-    )
-    right_candidates = [position for delimiter in (".", "?", "!", ";", "\n") if (position := text.find(delimiter, end)) >= 0]
-    return left + 1, min(right_candidates, default=len(text))
-
-
-def _paragraph_span(text: str, start: int, end: int) -> tuple[int, int]:
-    left = text.rfind("\n\n", 0, start)
-    right = text.find("\n\n", end)
-    return (0 if left < 0 else left + 2, len(text) if right < 0 else right)
-
-
-def _has_math_region(
-    regions: Sequence[tuple[int, int]],
-    start: int,
-    end: int,
-) -> bool:
-    return any(region_start < end and start < region_end for region_start, region_end in regions)
-
-
-def _prose_precision_findings(
-    text: str,
-    protected: bytearray,
-) -> list[RuleFinding]:
-    math_regions = _math_regions(text)
+def _prose_precision_findings(text: str, protected: bytearray) -> list[RuleFinding]:
+    math_regions = sorted(_math_regions(text))
+    math_ends = [end for _start, end in math_regions]
+    math = SpanIndex(math_regions)
+    clauses = BoundaryIndex(text, r"[.?!;\n]")
+    paragraphs = BoundaryIndex(text, r"\n\n+")
     findings: list[RuleFinding] = []
     for match in _VAGUE_CLAIM.finditer(text):
         if _overlaps(protected, match.start(), match.end()):
             continue
-        clause_start, clause_end = _clause_span(text, match.start(), match.end())
-        if _has_math_region(math_regions, clause_start, clause_end):
+        if math.meets(*clauses.around(match.start(), match.end())):
             continue
         findings.append(
             RuleFinding(
@@ -920,14 +900,15 @@ def _prose_precision_findings(
     for match in _UNTYPED_MAP_NOUN.finditer(text):
         if _overlaps(protected, match.start(), match.end()):
             continue
-        if match.group(0).casefold() == "the restriction" and re.match(r"\s+of\b", text[match.end() :], re.IGNORECASE) is not None:
+        if match.group(0).casefold() == "the restriction" and _OF.match(text, match.end()) is not None:
             continue
-        paragraph_start, paragraph_end = _paragraph_span(text, match.start(), match.end())
+        paragraph_start, paragraph_end = paragraphs.around(match.start(), match.end())
         typed_nearby = False
-        for region_start, region_end in math_regions:
-            if not (paragraph_start <= region_start and region_end <= paragraph_end and region_start <= match.end() + 240 and match.start() - 240 <= region_end):
-                continue
-            if _TYPED_ARROW.search(text[region_start:region_end]) is not None:
+        for index in range(bisect_left(math_ends, match.start() - 240), len(math_regions)):
+            region_start, region_end = math_regions[index]
+            if region_start > min(match.end() + 240, paragraph_end):
+                break
+            if paragraph_start <= region_start and region_end <= paragraph_end and _TYPED_ARROW.search(text, region_start, region_end) is not None:
                 typed_nearby = True
                 break
         if typed_nearby:
@@ -960,11 +941,17 @@ def _statement_structure_findings(text: str, literal: bytearray) -> list[RuleFin
         divs.append((start, end, frozenset(item.casefold() for item in attr[1])))
 
     findings: list[RuleFinding] = []
-    for outer_start, outer_end, outer_classes in divs:
+    divs.sort(key=lambda div: (div[0], -div[1]))
+    for position, (outer_start, outer_end, outer_classes) in enumerate(divs):
         statement = next((item for item in outer_classes if item in _STATEMENT_CLASSES), None)
         if statement is None:
             continue
-        children = [(inner_start, inner_end, inner_classes) for inner_start, inner_end, inner_classes in divs if outer_start < inner_start and inner_end <= outer_end]
+        children: list[tuple[int, int, frozenset[str]]] = []
+        for index in range(position + 1, len(divs)):
+            if divs[index][0] >= outer_end:
+                break
+            if divs[index][0] > outer_start and divs[index][1] <= outer_end:
+                children.append(divs[index])
         for inner_start, _inner_end, inner_classes in children:
             proof = next((item for item in inner_classes if item in _PROOF_CLASSES), None)
             example = "example" if "example" in inner_classes else None
@@ -983,13 +970,13 @@ def _statement_structure_findings(text: str, literal: bytearray) -> list[RuleFin
                 )
             )
 
-        child_ranges = [(start, end) for start, end, _classes in children]
+        child_ranges = SpanIndex((start, end) for start, end, _classes in children)
         fragment = text[outer_start:outer_end]
         raw_environment = re.compile(r"\\begin\{(?P<name>proof|solution|example)\}")
         for match in raw_environment.finditer(fragment):
             absolute_start = outer_start + match.start()
             absolute_end = outer_start + match.end()
-            if any(start <= absolute_start < end for start, end in child_ranges):
+            if child_ranges.holds(absolute_start):
                 continue
             name = match.group("name")
             if name == "example" and statement != "definition":
@@ -1008,7 +995,7 @@ def _statement_structure_findings(text: str, literal: bytearray) -> list[RuleFin
         for match in proof_marker.finditer(fragment):
             absolute_start = outer_start + match.start()
             absolute_end = outer_start + match.end()
-            if _overlaps(literal, absolute_start, absolute_end) or any(start <= absolute_start < end for start, end in child_ranges):
+            if _overlaps(literal, absolute_start, absolute_end) or child_ranges.holds(absolute_start):
                 continue
             findings.append(
                 RuleFinding(
@@ -1022,14 +1009,11 @@ def _statement_structure_findings(text: str, literal: bytearray) -> list[RuleFin
     return findings
 
 
-def _line_number(text: str, offset: int) -> int:
-    return text.count("\n", 0, offset) + 1
+_NON_ASCII = re.compile(r"[^\x00-\x7f]")
 
 
 def _is_math_symbol(char: str) -> bool:
     """A non-ASCII character that writes mathematics: `⊗`, `→`, `α`, `ℓ`, `²`, `𝔤`."""
-    if char.isascii():
-        return False
     code = ord(char)
     return unicodedata.category(char) == "Sm" or 0x0370 <= code <= 0x03FF or 0x2070 <= code <= 0x209F or 0x2100 <= code <= 0x214F or 0x1D400 <= code <= 0x1D7FF or char in "²³¹"
 
@@ -1074,16 +1058,9 @@ def _math_notation_findings(text: str, protected: bytearray, fences: list[_Fence
         if _overlaps(protected, start, end) or _overlaps(urls, start, end):
             continue
         tex = match.group(0)
-        findings.append(
-            RuleFinding(
-                "math/outside-math-mode",
-                "warning",
-                f"`{tex}` is TeX outside math mode. Put the expression in `$…$`.",
-                start,
-                end,
-            )
-        )
-    for offset, char in enumerate(text):
+        findings.append(RuleFinding("math/outside-math-mode", "warning", f"`{tex}` is TeX outside math mode. Put the expression in `$…$`.", start, end))
+    for symbol in _NON_ASCII.finditer(text):
+        offset, char = symbol.start(), symbol.group()
         if not _is_math_symbol(char) or in_language[offset] or urls[offset] or labels[offset] or literals[offset]:
             continue
         findings.append(
@@ -1099,9 +1076,7 @@ def _math_notation_findings(text: str, protected: bytearray, fences: list[_Fence
 
 
 def _overlaps(protected: bytearray, start: int, end: int) -> bool:
-    if end <= start:
-        return False
-    return any(protected[start:end])
+    return protected.find(1, start, end) >= 0
 
 
 def _pandoc_attr(
@@ -1170,21 +1145,119 @@ def _located_headings(text: str) -> list[tuple[int, str, int, int]]:
     return result
 
 
-def _pandoc_identifiers(document: dict[str, PandocJson]) -> list[str]:
-    result: list[str] = []
-    for node in walk_pandoc(document):
-        attr = _pandoc_node_attr(node)
-        if attr is not None and attr[0]:
-            result.append(attr[0])
-    return result
+@dataclass(frozen=True)
+class PlacedNode:
+    """A Pandoc node of the linted document and the source span that Pandoc read it from.
+
+    A Div's span is its opening line, which holds its attributes. Pandoc gives a
+    metadata value no position, and reads a metadata block anywhere in the text: its
+    span is the front matter, or the whole text without one.
+    """
+
+    node: dict[str, PandocJson]
+    start: int
+    end: int
+    in_metadata: bool = False
+
+    def locate(self, text: str, needles: tuple[str, ...]) -> tuple[int, int]:
+        """The first of `needles` inside the node's own source, or that whole source.
+
+        A metadata value that its block spells another way is reported at the start of the block.
+        """
+        start, end = _locate_after(text, needles, self.start, self.end)
+        if end > start:
+            return start, end
+        return self.start, self.start if self.in_metadata else self.end
 
 
-def _locate_after(text: str, needles: tuple[str, ...], start: int = 0) -> tuple[int, int]:
+type _NodeKey = tuple[str, ...]
+
+
+def _node_key(node: dict[str, PandocJson]) -> _NodeKey | None:
+    """What identifies a node in both readings of a text; None for a node that no rule places."""
+    kind = node.get("t")
+    content = node.get("c")
+    if not isinstance(kind, str) or not isinstance(content, list):
+        return None
+    if kind == "Cite":
+        citations = content[0]
+        assert isinstance(citations, list), "Pandoc writes a Cite's citations as a list"
+        return (kind, *(str(citation["citationId"]) for citation in citations if isinstance(citation, dict)))
+    if kind in {"RawInline", "RawBlock"}:
+        return (kind, str(content[1])) if content[0] in ("tex", "latex") else None
+    attr = _pandoc_node_attr(node)
+    if attr is None:
+        return None
+    target = content[2] if kind in {"Link", "Image"} else None
+    return (kind, attr[0], *attr[1], str(target[0]) if isinstance(target, list) else "")
+
+
+def _body_spans(text: str) -> dict[_NodeKey, deque[tuple[int, int]]]:
+    """Source spans of the keyed body nodes, in document order under each key."""
+    spans: dict[_NodeKey, deque[tuple[int, int]]] = {}
+
+    def add(node: dict[str, PandocJson], start: int, end: int) -> None:
+        key = _node_key(node)
+        if key is not None:
+            spans.setdefault(key, deque()).append((start, end))
+
+    source_spans = _pandoc_source_spans(text)
+    placed = {id(node) for node, _start, _end in source_spans}
+    for node, start, end in source_spans:
+        if node.get("t") == "Div":
+            line_end = text.find("\n", start, end)
+            end = end if line_end < 0 else line_end
+        add(node, start, end)
+        if node.get("t") == "Figure":
+            for image in walk_pandoc(node.get("c")):
+                if image.get("t") == "Image" and id(image) not in placed:
+                    add(image, start, end)
+    return spans
+
+
+def placed_nodes(context: RuleContext) -> tuple[PlacedNode, ...]:
+    """The nodes that carry attributes, targets, citations or raw TeX, each with its source span.
+
+    The nodes come from the lint reading, which keeps an HTML `<div>` raw, and the
+    spans from the reading with source positions, matched by what both readings say
+    of a node. So a rule looks for a construct in the construct's own source and never
+    in the rest of the document.
+    """
+    key = "flowmark/placed-nodes"
+    cached = context.cache.get(key)
+    if isinstance(cached, tuple):
+        return cast("tuple[PlacedNode, ...]", cached)
+    text = context.text
+    frontmatter = _frontmatter(_lines(text))
+    metadata = (0, len(text)) if frontmatter is None or frontmatter.closing is None else (frontmatter.opening.start, frontmatter.closing.end)
+    result = [PlacedNode(node, *metadata, in_metadata=True) for node in walk_pandoc(context.pandoc_document.get("meta")) if _node_key(node) is not None]
+    spans = _body_spans(text)
+    reached = 0
+    for node in walk_pandoc(context.pandoc_document.get("blocks")):
+        node_key = _node_key(node)
+        if node_key is None:
+            continue
+        queue = spans.get(node_key)
+        start, end = queue.popleft() if queue else (reached, reached)
+        reached = start
+        result.append(PlacedNode(node, start, end))
+    placed = tuple(result)
+    context.cache[key] = placed
+    return placed
+
+
+def _pandoc_identifiers(document: dict[str, PandocJson]) -> set[str]:
+    attributes = (_pandoc_node_attr(node) for node in walk_pandoc(document))
+    return {attr[0] for attr in attributes if attr is not None and attr[0]}
+
+
+def _locate_after(text: str, needles: tuple[str, ...], start: int, end: int) -> tuple[int, int]:
+    """The first of `needles` in `text[start:end]`, or an empty span when none is there."""
     best: tuple[int, int] | None = None
     for needle in needles:
         if not needle:
             continue
-        offset = text.find(needle, start)
+        offset = text.find(needle, start, end)
         if offset < 0:
             continue
         candidate = (offset, offset + len(needle))
@@ -1239,7 +1312,7 @@ def _pandoc_resource_findings(
                 continue
             if record_path(_resolve_local_resource(source_path, resource)).exists():
                 continue
-            start, end = _locate_after(text, (resource,), search_from)
+            start, end = _locate_after(text, (resource,), search_from, len(text))
             if end > start:
                 search_from = end
             findings.append(
@@ -1255,7 +1328,8 @@ def _pandoc_resource_findings(
     return findings
 
 
-def _labelable_paragraphs(text: str) -> list[tuple[list[PandocJson], int, int, list[PandocJson]]]:
+@kept_reading
+def _labelable_paragraphs(text: str) -> tuple[tuple[list[PandocJson], int, int, list[PandocJson]], ...]:
     """Paragraph inlines, paragraph bounds and original positioned inlines."""
     result: list[tuple[list[PandocJson], int, int, list[PandocJson]]] = []
     starts = [line.start for line in _lines(text)] + [len(text)]
@@ -1286,7 +1360,7 @@ def _labelable_paragraphs(text: str) -> list[tuple[list[PandocJson], int, int, l
                     inlines.append(child)
         if inlines:
             result.append((inlines, start, end, content))
-    return result
+    return tuple(result)
 
 
 def _bold_label(inlines: list[PandocJson]) -> str | None:
@@ -1351,7 +1425,7 @@ def _inside_citation(text: str, offset: int) -> bool:
     if opening < 0 or "]" in text[opening:offset]:
         return False
     closing = text.find("]", offset)
-    return closing >= 0 and "@" in text[opening:closing]
+    return closing >= 0 and text.find("@", opening, closing) >= 0
 
 
 def _paragraph_numbered_label(inlines: list[PandocJson]) -> re.Match[str] | None:
@@ -1472,7 +1546,7 @@ def _manual_numbering_findings(
                 ("equation", match.group("number")),
             )
 
-    declarations = [(finding.start, finding.end) for finding in findings]
+    declarations = SpanIndex((finding.start, finding.end) for finding in findings)
     reference_protected = bytearray(protected)
     for node, start, end in _pandoc_source_spans(text):
         content = node.get("c")
@@ -1491,7 +1565,7 @@ def _manual_numbering_findings(
         if (
             (family, match.group("number")) not in declared
             or _overlaps(reference_protected, match.start(), match.end())
-            or any(start <= match.start() < end for start, end in declarations)
+            or declarations.holds(match.start())
             or _inside_citation(text, match.start())
             or _EXTERNAL_SOURCE.match(text, match.end()) is not None
         ):
@@ -1644,20 +1718,16 @@ def _reference_format_findings(text: str, protected: bytearray) -> list[RuleFind
 
 
 def _pandoc_semantic_findings(
-    text: str,
-    pandoc_document: dict[str, PandocJson],
-    lines: list[_Line],
-    fences: list[_Fence],
-    protected: bytearray,
-    styles: frozenset[StyleRule],
-    source_path: Path | None,
+    text: str, nodes: tuple[PlacedNode, ...], lines: list[_Line], fences: list[_Fence], protected: bytearray, source_path: Path | None
 ) -> list[RuleFinding]:
     """Semantic lint rules over constructs whose existence Pandoc already proved."""
     findings: list[RuleFinding] = []
 
+    line_index = LineIndex(text)
     divs = _fenced_divs(text)
+    div_blocks = SpanIndex((start, block_end) for _properties, start, _end, block_end in divs)
     for _properties, start, end, _block_end in divs:
-        if not any(outer_start < start < outer_end for _, outer_start, _, outer_end in divs):
+        if not div_blocks.surrounds(start):
             continue
         findings.append(
             RuleFinding(
@@ -1699,7 +1769,7 @@ def _pandoc_semantic_findings(
     h1_count = 0
     first_h1 = 0
     for level, title, start, end in headings:
-        if any(div_start < start < div_end for _, div_start, _, div_end in divs):
+        if div_blocks.surrounds(start):
             findings.append(
                 RuleFinding(
                     "structure/heading-in-fenced-div",
@@ -1725,16 +1795,8 @@ def _pandoc_semantic_findings(
         normalized_title = title.casefold()
         if normalized_title:
             if normalized_title in seen_heading_text:
-                earlier = _line_number(text, seen_heading_text[normalized_title])
-                findings.append(
-                    RuleFinding(
-                        "heading/duplicate",
-                        "warning",
-                        f'Heading "{title}" repeats the heading on line {earlier}.',
-                        start,
-                        end,
-                    )
-                )
+                earlier = line_index.line(seen_heading_text[normalized_title])
+                findings.append(RuleFinding("heading/duplicate", "warning", f'Heading "{title}" repeats the heading on line {earlier}.', start, end))
             else:
                 seen_heading_text[normalized_title] = start
         if level == 1:
@@ -1743,25 +1805,11 @@ def _pandoc_semantic_findings(
                 first_h1 = start
             else:
                 findings.append(
-                    RuleFinding(
-                        "heading/multiple-h1",
-                        "warning",
-                        f'"{title}" is a second level-1 heading; the first is on line ' + f"{_line_number(text, first_h1)}.",
-                        start,
-                        end,
-                    )
+                    RuleFinding("heading/multiple-h1", "warning", f'"{title}" is a second level-1 heading; the first is on line ' + f"{line_index.line(first_h1)}.", start, end)
                 )
-        if StyleRule.HEADING_PUNCTUATION in styles and title.rstrip().endswith(tuple(_HEADING_PUNCTUATION)):
-            findings.append(
-                RuleFinding(
-                    "style/heading-punctuation",
-                    "warning",
-                    f'Heading "{title}" ends in punctuation.',
-                    start,
-                    end,
-                )
-            )
-    if StyleRule.REQUIRE_H1 in styles and h1_count == 0:
+        if title.rstrip().endswith(tuple(_HEADING_PUNCTUATION)):
+            findings.append(RuleFinding("style/heading-punctuation", "warning", f'Heading "{title}" ends in punctuation.', start, end))
+    if h1_count == 0:
         first = next((line for line in lines if line.text.strip()), lines[0])
         findings.append(
             RuleFinding(
@@ -1799,31 +1847,24 @@ def _pandoc_semantic_findings(
             )
 
     seen_ids: dict[str, int] = {}
-    id_search_from = 0
-    all_ids = set(_pandoc_identifiers(pandoc_document))
-    for identifier in _pandoc_identifiers(pandoc_document):
-        start, end = _locate_after(
-            text,
-            (f"#{identifier}", f'id="{identifier}"', f"id={identifier}"),
-            id_search_from,
-        )
-        if end > start:
-            id_search_from = end
+    all_ids: set[str] = set()
+    for placed in nodes:
+        attr = _pandoc_node_attr(placed.node)
+        if attr is None or not attr[0]:
+            continue
+        identifier = attr[0]
+        all_ids.add(identifier)
+        start, end = placed.locate(text, (f"#{identifier}", f'id="{identifier}"', f"id={identifier}"))
         if identifier in seen_ids:
             findings.append(
-                RuleFinding(
-                    "pandoc/duplicate-identifier",
-                    "error",
-                    f"ID `#{identifier}` is already used on line " + f"{_line_number(text, seen_ids[identifier])}.",
-                    start,
-                    end,
-                )
+                RuleFinding("pandoc/duplicate-identifier", "error", f"ID `#{identifier}` is already used on line " + f"{line_index.line(seen_ids[identifier])}.", start, end)
             )
         else:
             seen_ids[identifier] = start
 
-    link_search_from = 0
-    for node in walk_pandoc(pandoc_document):
+    target_ids: dict[Path, set[str] | None] = {}
+    for placed in nodes:
+        node = placed.node
         kind = node.get("t")
         if kind not in {"Link", "Image"}:
             continue
@@ -1838,18 +1879,7 @@ def _pandoc_semantic_findings(
 
         attributes = content[0]
         is_wikilink = isinstance(attributes, list) and len(attributes) == 3 and isinstance(attributes[1], list) and "wikilink" in attributes[1]
-        start, end = _locate_after(
-            text,
-            (
-                destination,
-                label,
-                "![]" if kind == "Image" and not label else "",
-                "]()" if not destination else "",
-            ),
-            link_search_from,
-        )
-        if end > start:
-            link_search_from = end
+        start, end = placed.locate(text, (destination, label, "![]" if kind == "Image" and not label else "", "]()" if not destination else ""))
 
         if kind == "Image" and not label:
             findings.append(
@@ -1894,7 +1924,7 @@ def _pandoc_semantic_findings(
                     )
                 )
         if kind == "Link" and not is_wikilink:
-            local_finding = _local_destination_finding(destination, start, end, source_path)
+            local_finding = _local_destination_finding(destination, start, end, source_path, target_ids)
             if local_finding is not None:
                 findings.append(local_finding)
 
@@ -1938,15 +1968,10 @@ def _target_pandoc_ids(path: Path) -> set[str] | None:
     parsed = parse_pandoc_for_lint(target_text)
     if parsed.document is None:
         return None
-    return set(_pandoc_identifiers(parsed.document))
+    return _pandoc_identifiers(parsed.document)
 
 
-def _local_destination_finding(
-    destination: str,
-    start: int,
-    end: int,
-    source_path: Path | None,
-) -> RuleFinding | None:
+def _local_destination_finding(destination: str, start: int, end: int, source_path: Path | None, target_ids: dict[Path, set[str] | None]) -> RuleFinding | None:
     if source_path is None or not destination or destination.startswith("#"):
         return None
     parsed = urlsplit(destination)
@@ -1966,7 +1991,9 @@ def _local_destination_finding(
         return None
     if target.suffix.casefold() not in {".md", ".markdown", ".mdown", ".mkd"}:
         return None
-    identifiers = _target_pandoc_ids(target)
+    if target not in target_ids:
+        target_ids[target] = _target_pandoc_ids(target)
+    identifiers = target_ids[target]
     fragment = unquote(parsed.fragment)
     if identifiers is None or fragment in identifiers:
         return None
@@ -1979,114 +2006,72 @@ def _local_destination_finding(
     )
 
 
-def _style_findings(
-    text: str,
-    lines: list[_Line],
-    fences: list[_Fence],
-    protected: bytearray,
-    styles: frozenset[StyleRule],
-    max_line_length: int | None,
-) -> list[RuleFinding]:
+def _style_findings(text: str, lines: list[_Line], fences: list[_Fence], protected: bytearray) -> list[RuleFinding]:
     findings: list[RuleFinding] = []
-    if StyleRule.FENCE_MARKER in styles:
-        seen_marker: str | None = None
-        for fence in fences:
-            if fence.closing is None:
-                continue
-            marker = fence.marker[0]
-            if seen_marker is None:
-                seen_marker = marker
-            elif marker != seen_marker:
-                findings.append(
-                    RuleFinding(
-                        "style/fence-marker",
-                        "warning",
-                        f"Code fence uses `{marker}`, but earlier fences use " + f"`{seen_marker}`.",
-                        fence.opening.start,
-                        fence.opening.end,
-                    )
-                )
-    if StyleRule.BARE_URL in styles:
-        for match in _BARE_URL.finditer(text):
-            url = match.group(0)[: _bare_url_end(match.group(0))]
-            end = match.start() + len(url)
-            if _overlaps(protected, match.start(), end):
-                continue
-            fix = Suggestion(f"Use `<{url}>`", f"<{url}>")
+    seen_marker: str | None = None
+    for fence in fences:
+        if fence.closing is None:
+            continue
+        marker = fence.marker[0]
+        if seen_marker is None:
+            seen_marker = marker
+        elif marker != seen_marker:
             findings.append(
                 RuleFinding(
-                    "style/bare-url",
+                    "style/fence-marker", "warning", f"Code fence uses `{marker}`, but earlier fences use " + f"`{seen_marker}`.", fence.opening.start, fence.opening.end
+                )
+            )
+    for match in _BARE_URL.finditer(text):
+        url = match.group(0)[: _bare_url_end(match.group(0))]
+        end = match.start() + len(url)
+        if _overlaps(protected, match.start(), end):
+            continue
+        fix = Suggestion(f"Use `<{url}>`", f"<{url}>")
+        findings.append(RuleFinding("style/bare-url", "warning", f"Bare URL `{url}`. Write it as a link: `<{url}>`.", match.start(), end, suggestions=(fix,), fix=fix))
+    markers_by_indent: dict[int, str] = {}
+    for line in lines:
+        if _overlaps(protected, line.start, line.end):
+            continue
+        item = _UNORDERED_MARKER.match(line.text)
+        if item is None:
+            continue
+        indent = len(item.group("indent"))
+        marker = item.group("marker")
+        expected = markers_by_indent.setdefault(indent, marker)
+        if marker != expected:
+            fix = Suggestion(f"Use `{expected}`", expected)
+            findings.append(
+                RuleFinding(
+                    "style/unordered-list-marker",
                     "warning",
-                    f"Bare URL `{url}`. Write it as a link: `<{url}>`.",
-                    match.start(),
-                    end,
+                    f"List item uses `{marker}`, but earlier items at this " + f"indentation use `{expected}`.",
+                    line.start + item.start("marker"),
+                    line.start + item.end("marker"),
                     suggestions=(fix,),
                     fix=fix,
                 )
             )
-    if StyleRule.UNORDERED_LIST_MARKER in styles:
-        markers_by_indent: dict[int, str] = {}
-        for line in lines:
-            if _overlaps(protected, line.start, line.end):
-                continue
-            item = _UNORDERED_MARKER.match(line.text)
-            if item is None:
-                continue
-            indent = len(item.group("indent"))
-            marker = item.group("marker")
-            expected = markers_by_indent.setdefault(indent, marker)
-            if marker != expected:
-                fix = Suggestion(f"Use `{expected}`", expected)
-                findings.append(
-                    RuleFinding(
-                        "style/unordered-list-marker",
-                        "warning",
-                        f"List item uses `{marker}`, but earlier items at this " + f"indentation use `{expected}`.",
-                        line.start + item.start("marker"),
-                        line.start + item.end("marker"),
-                        suggestions=(fix,),
-                        fix=fix,
-                    )
-                )
-    if StyleRule.NO_INLINE_HTML in styles:
-        for match in _INLINE_HTML.finditer(text):
-            if _overlaps(protected, match.start(), match.end()):
-                continue
-            findings.append(
-                RuleFinding(
-                    "style/no-inline-html",
-                    "warning",
-                    f"Inline HTML `{match.group(0)}` is not allowed by the configured " + "style.",
-                    match.start(),
-                    match.end(),
-                )
-            )
-    if max_line_length is not None and max_line_length > 0:
-        for line in lines:
-            if len(line.text) <= max_line_length or _overlaps(protected, line.start, line.end):
-                continue
-            findings.append(
-                RuleFinding(
-                    "style/line-length",
-                    "warning",
-                    f"Line is {len(line.text)} characters; configured maximum is {max_line_length}.",
-                    line.start + max_line_length,
-                    line.end,
-                )
-            )
+    for match in _INLINE_HTML.finditer(text):
+        if _overlaps(protected, match.start(), match.end()):
+            continue
+        findings.append(
+            RuleFinding("style/no-inline-html", "warning", f"Inline HTML `{match.group(0)}` is not allowed by the configured " + "style.", match.start(), match.end())
+        )
     return findings
 
 
-def lint_rule_findings(
-    text: str,
-    *,
-    pandoc_document: dict[str, PandocJson],
-    source_path: Path | None = None,
-    styles: frozenset[StyleRule] | None = None,
-    max_line_length: int | None = None,
-) -> list[RuleFinding]:
-    """Run explicit semantic/structural lint rules over ``text``."""
-    styles = styles or frozenset()
+def _line_length_findings(lines: list[_Line], protected: bytearray, maximum: int) -> list[RuleFinding]:
+    return [
+        RuleFinding("style/line-length", "warning", f"Line is {len(line.text)} characters; configured maximum is {maximum}.", line.start + maximum, line.end)
+        for line in lines
+        if len(line.text) > maximum and not _overlaps(protected, line.start, line.end)
+    ]
+
+
+def lint_rule_findings(context: RuleContext) -> list[RuleFinding]:
+    """Run the correctness and style rules over the text of `context`."""
+    text = context.text
+    source_path = context.source_path
     lines = _lines(text)
     frontmatter = _frontmatter(lines)
     fences = _fences(text)
@@ -2128,20 +2113,12 @@ def lint_rule_findings(
         *_inline_structural_sequence_findings(text),
         *_statement_structure_findings(text, literal),
         *_prose_precision_findings(text, protected),
-        *_pandoc_semantic_findings(
-            text,
-            pandoc_document,
-            lines,
-            fences,
-            protected,
-            styles,
-            source_path,
-        ),
-        *_pandoc_resource_findings(text, pandoc_document, source_path),
+        *_pandoc_semantic_findings(text, placed_nodes(context), lines, fences, protected, source_path),
+        *_pandoc_resource_findings(text, context.pandoc_document, source_path),
         *_mathematical_findings(text),
         *_notation_policy_findings(text),
         *_math_notation_findings(text, protected, fences),
-        *_style_findings(text, lines, fences, protected, styles, max_line_length),
+        *_style_findings(text, lines, fences, protected),
     ]
 
     deduplicated: dict[tuple[str, int, int], RuleFinding] = {}
@@ -2199,64 +2176,27 @@ def pandoc_attr(
     return _pandoc_attr(value)
 
 
-def locate_after(
-    text: str,
-    needles: tuple[str, ...],
-    start: int = 0,
-) -> tuple[int, int]:
-    return _locate_after(text, needles, start)
-
-
 def meta_strings(value: PandocJson) -> list[str]:
     return _meta_strings(value)
 
 
-def _cached_correctness_findings(context: RuleContext) -> list[RuleFinding]:
-    key = "flowmark/core-correctness-findings"
+def _core_findings(context: RuleContext) -> Mapping[str, list[RuleFinding]]:
+    """The findings of every correctness and style rule, made once for the document."""
+    key = "flowmark/core-findings"
     cached = context.cache.get(key)
-    if isinstance(cached, list):
-        return cast(list[RuleFinding], cached)
-    findings = lint_rule_findings(
-        context.text,
-        pandoc_document=context.pandoc_document,
-        source_path=context.source_path,
-        styles=frozenset(),
-        max_line_length=None,
-    )
+    if isinstance(cached, dict):
+        return cast("dict[str, list[RuleFinding]]", cached)
+    findings: dict[str, list[RuleFinding]] = {}
+    for finding in lint_rule_findings(context):
+        findings.setdefault(finding.rule, []).append(finding)
     context.cache[key] = findings
     return findings
 
 
-def _correctness_check(rule_name: str) -> RuleCheck:
-    def check(
-        context: RuleContext,
-        options: Mapping[str, object],
-        /,
-    ) -> Iterable[RuleFinding]:
+def _core_check(rule_name: str) -> RuleCheck:
+    def check(context: RuleContext, options: Mapping[str, object], /) -> Iterable[RuleFinding]:
         del options
-        return [finding for finding in _cached_correctness_findings(context) if finding.rule == rule_name]
-
-    return check
-
-
-def _style_check(rule_name: str, style: StyleRule) -> RuleCheck:
-    def check(
-        context: RuleContext,
-        options: Mapping[str, object],
-        /,
-    ) -> Iterable[RuleFinding]:
-        del options
-        return [
-            finding
-            for finding in lint_rule_findings(
-                context.text,
-                pandoc_document=context.pandoc_document,
-                source_path=context.source_path,
-                styles=frozenset({style}),
-                max_line_length=None,
-            )
-            if finding.rule == rule_name
-        ]
+        return _core_findings(context).get(rule_name, [])
 
     return check
 
@@ -2269,267 +2209,59 @@ def _line_length_check(
     maximum = options.get("max")
     if not isinstance(maximum, int) or maximum <= 0:
         return []
-    return [
-        finding
-        for finding in lint_rule_findings(
-            context.text,
-            pandoc_document=context.pandoc_document,
-            source_path=context.source_path,
-            styles=frozenset(),
-            max_line_length=maximum,
-        )
-        if finding.rule == "style/line-length"
-    ]
+    lines = _lines(context.text)
+    protected = _build_protected_map(context.text, _frontmatter(lines))
+    return _line_length_findings(lines, protected, maximum)
 
 
 _BUILTIN_RULES = (
+    LintRule("accessibility/image-alt", "Image has empty alternative text.", check=_core_check("accessibility/image-alt")),
+    LintRule("code/hard-tab", "Fenced code block contains a hard tab.", check=_core_check("code/hard-tab")),
+    LintRule("code/missing-language", "Fenced code block has no language.", check=_core_check("code/missing-language")),
+    LintRule("heading/duplicate", "Heading text duplicates an earlier heading.", check=_core_check("heading/duplicate")),
+    LintRule("heading/increment", "Heading level skips one or more levels.", check=_core_check("heading/increment")),
+    LintRule("heading/multiple-h1", "Document contains more than one H1.", check=_core_check("heading/multiple-h1")),
+    LintRule("link/empty-destination", "Link has an empty destination.", check=_core_check("link/empty-destination")),
+    LintRule("link/file-path", "Inline code hard-codes a file path instead of linking the file.", RuleLevel.ERROR, _core_check("link/file-path")),
+    LintRule("table/dropped-cells", "Pipe table row has text past the table's columns; Pandoc drops it.", RuleLevel.ERROR, _core_check("table/dropped-cells")),
+    LintRule("tikz/fence-attributes", "Use Pandoc fence syntax for TikZ attributes.", RuleLevel.ERROR, _core_check("tikz/fence-attributes")),
+    LintRule("tikz/environment-wrapper", "Place standalone diagrams outside Markdown math delimiters.", RuleLevel.ERROR, _core_check("tikz/environment-wrapper")),
+    LintRule("math/display-economy", "Short inline-safe expressions should not use display math.", check=_core_check("math/display-economy")),
     LintRule(
-        "accessibility/image-alt",
-        "Image has empty alternative text.",
-        check=_correctness_check("accessibility/image-alt"),
+        "math/structural-sequence-display", "Exact and related structural sequences must use display math.", RuleLevel.ERROR, _core_check("math/structural-sequence-display")
     ),
-    LintRule(
-        "code/hard-tab",
-        "Fenced code block contains a hard tab.",
-        check=_correctness_check("code/hard-tab"),
-    ),
-    LintRule(
-        "code/missing-language",
-        "Fenced code block has no language.",
-        check=_correctness_check("code/missing-language"),
-    ),
-    LintRule(
-        "heading/duplicate",
-        "Heading text duplicates an earlier heading.",
-        check=_correctness_check("heading/duplicate"),
-    ),
-    LintRule(
-        "heading/increment",
-        "Heading level skips one or more levels.",
-        check=_correctness_check("heading/increment"),
-    ),
-    LintRule(
-        "heading/multiple-h1",
-        "Document contains more than one H1.",
-        check=_correctness_check("heading/multiple-h1"),
-    ),
-    LintRule(
-        "link/empty-destination",
-        "Link has an empty destination.",
-        check=_correctness_check("link/empty-destination"),
-    ),
-    LintRule(
-        "link/file-path",
-        "Inline code hard-codes a file path instead of linking the file.",
-        RuleLevel.ERROR,
-        _correctness_check("link/file-path"),
-    ),
-    LintRule(
-        "table/dropped-cells",
-        "Pipe table row has text past the table's columns; Pandoc drops it.",
-        RuleLevel.ERROR,
-        _correctness_check("table/dropped-cells"),
-    ),
-    LintRule(
-        "tikz/fence-attributes",
-        "Use Pandoc fence syntax for TikZ attributes.",
-        RuleLevel.ERROR,
-        _correctness_check("tikz/fence-attributes"),
-    ),
-    LintRule(
-        "tikz/environment-wrapper",
-        "Place standalone diagrams outside Markdown math delimiters.",
-        RuleLevel.ERROR,
-        _correctness_check("tikz/environment-wrapper"),
-    ),
-    LintRule(
-        "math/display-economy",
-        "Short inline-safe expressions should not use display math.",
-        check=_correctness_check("math/display-economy"),
-    ),
-    LintRule(
-        "math/structural-sequence-display",
-        "Exact and related structural sequences must use display math.",
-        RuleLevel.ERROR,
-        _correctness_check("math/structural-sequence-display"),
-    ),
-    LintRule(
-        "link/reference-format",
-        "Cross-reference ID is written without `@`.",
-        RuleLevel.ERROR,
-        _correctness_check("link/reference-format"),
-    ),
-    LintRule(
-        "link/invalid-fragment",
-        "Link fragment does not resolve.",
-        check=_correctness_check("link/invalid-fragment"),
-    ),
-    LintRule(
-        "link/missing-local-target",
-        "Linked local file does not exist.",
-        check=_correctness_check("link/missing-local-target"),
-    ),
-    LintRule(
-        "link/non-descriptive-text",
-        "Link text is non-descriptive.",
-        check=_correctness_check("link/non-descriptive-text"),
-    ),
-    LintRule(
-        "math/outside-math-mode",
-        "TeX notation written in prose instead of math.",
-        check=_correctness_check("math/outside-math-mode"),
-    ),
-    LintRule(
-        "math/unicode-symbol",
-        "Unicode math symbol written instead of TeX.",
-        check=_correctness_check("math/unicode-symbol"),
-    ),
-    LintRule(
-        "math/bare-operator",
-        "Operator-like math text is typeset as separate variables.",
-        check=_correctness_check("math/bare-operator"),
-    ),
-    LintRule(
-        "math/subset-notation",
-        "Inclusion notation is written instead of a named morphism.",
-        check=_correctness_check("math/subset-notation"),
-    ),
-    LintRule(
-        "math/set-operation-notation",
-        "Set-operation notation is written instead of a pullback or pushout diagram.",
-        check=_correctness_check("math/set-operation-notation"),
-    ),
-    LintRule(
-        "math/repeated-subscript",
-        "A term has two subscripts in a row, which TeX rejects.",
-        RuleLevel.ERROR,
-        _correctness_check("math/repeated-subscript"),
-    ),
-    LintRule(
-        "math/repeated-superscript",
-        "A term has two superscripts in a row, which TeX rejects.",
-        RuleLevel.ERROR,
-        _correctness_check("math/repeated-superscript"),
-    ),
-    LintRule(
-        "math/unclosed-group",
-        "TeX group is not closed.",
-        RuleLevel.ERROR,
-        _correctness_check("math/unclosed-group"),
-    ),
-    LintRule(
-        "math/unclosed-left",
-        "\\left has no matching \\right.",
-        RuleLevel.ERROR,
-        _correctness_check("math/unclosed-left"),
-    ),
-    LintRule(
-        "math/unmatched-group-close",
-        "TeX group closes without an opening group.",
-        RuleLevel.ERROR,
-        _correctness_check("math/unmatched-group-close"),
-    ),
-    LintRule(
-        "math/unmatched-right",
-        "\\right has no matching \\left.",
-        RuleLevel.ERROR,
-        _correctness_check("math/unmatched-right"),
-    ),
-    LintRule(
-        "numbering/manual",
-        "Number written by hand instead of a label and cross-reference.",
-        RuleLevel.ERROR,
-        _correctness_check("numbering/manual"),
-    ),
-    LintRule(
-        "pandoc/duplicate-identifier",
-        "Pandoc identifier is used more than once.",
-        RuleLevel.ERROR,
-        _correctness_check("pandoc/duplicate-identifier"),
-    ),
-    LintRule(
-        "pandoc/missing-resource",
-        "Pandoc resource does not exist.",
-        check=_correctness_check("pandoc/missing-resource"),
-    ),
-    LintRule(
-        "structure/bold-label",
-        "Bold run-in label imitates a theorem-like environment.",
-        check=_correctness_check("structure/bold-label"),
-    ),
-    LintRule(
-        "structure/yaml-in-body",
-        "YAML key written in the document body instead of the front matter.",
-        RuleLevel.ERROR,
-        _correctness_check("structure/yaml-in-body"),
-    ),
-    LintRule(
-        "structure/heading-in-fenced-div",
-        "Heading is nested inside a fenced div.",
-        check=_correctness_check("structure/heading-in-fenced-div"),
-    ),
-    LintRule(
-        "structure/nested-fenced-div",
-        "Fenced div is nested inside another fenced div.",
-        check=_correctness_check("structure/nested-fenced-div"),
-    ),
-    LintRule(
-        "structure/statement-boundary",
-        "Proof/example structure must not be nested inside a statement block.",
-        check=_correctness_check("structure/statement-boundary"),
-    ),
-    LintRule(
-        "prose/untyped-vague-claim",
-        "Vague vanishing/naturality prose must name its mathematical referent.",
-        check=_correctness_check("prose/untyped-vague-claim"),
-    ),
-    LintRule(
-        "prose/untyped-map-reference",
-        "Adjectival map prose must have a nearby typed arrow.",
-        check=_correctness_check("prose/untyped-map-reference"),
-    ),
-    LintRule(
-        "style/bare-url",
-        "Bare URL violates the selected style.",
-        RuleLevel.OFF,
-        _style_check("style/bare-url", StyleRule.BARE_URL),
-    ),
-    LintRule(
-        "style/fence-marker",
-        "Code-fence marker differs from the document convention.",
-        RuleLevel.OFF,
-        _style_check("style/fence-marker", StyleRule.FENCE_MARKER),
-    ),
-    LintRule(
-        "style/heading-punctuation",
-        "Heading punctuation violates the selected style.",
-        RuleLevel.OFF,
-        _style_check("style/heading-punctuation", StyleRule.HEADING_PUNCTUATION),
-    ),
-    LintRule(
-        "style/line-length",
-        "Line exceeds the configured maximum length.",
-        RuleLevel.OFF,
-        _line_length_check,
-    ),
-    LintRule(
-        "style/no-inline-html",
-        "Inline HTML is disabled by the selected style.",
-        RuleLevel.OFF,
-        _style_check("style/no-inline-html", StyleRule.NO_INLINE_HTML),
-    ),
-    LintRule(
-        "style/required-h1",
-        "Document must contain an H1.",
-        RuleLevel.OFF,
-        _style_check("style/required-h1", StyleRule.REQUIRE_H1),
-    ),
-    LintRule(
-        "style/unordered-list-marker",
-        "Unordered-list marker differs from the document convention.",
-        RuleLevel.OFF,
-        _style_check("style/unordered-list-marker", StyleRule.UNORDERED_LIST_MARKER),
-    ),
+    LintRule("link/reference-format", "Cross-reference ID is written without `@`.", RuleLevel.ERROR, _core_check("link/reference-format")),
+    LintRule("link/invalid-fragment", "Link fragment does not resolve.", check=_core_check("link/invalid-fragment")),
+    LintRule("link/missing-local-target", "Linked local file does not exist.", check=_core_check("link/missing-local-target")),
+    LintRule("link/non-descriptive-text", "Link text is non-descriptive.", check=_core_check("link/non-descriptive-text")),
+    LintRule("math/outside-math-mode", "TeX notation written in prose instead of math.", check=_core_check("math/outside-math-mode")),
+    LintRule("math/unicode-symbol", "Unicode math symbol written instead of TeX.", check=_core_check("math/unicode-symbol")),
+    LintRule("math/bare-operator", "Operator-like math text is typeset as separate variables.", check=_core_check("math/bare-operator")),
+    LintRule("math/subset-notation", "Inclusion notation is written instead of a named morphism.", check=_core_check("math/subset-notation")),
+    LintRule("math/set-operation-notation", "Set-operation notation is written instead of a pullback or pushout diagram.", check=_core_check("math/set-operation-notation")),
+    LintRule("math/repeated-subscript", "A term has two subscripts in a row, which TeX rejects.", RuleLevel.ERROR, _core_check("math/repeated-subscript")),
+    LintRule("math/repeated-superscript", "A term has two superscripts in a row, which TeX rejects.", RuleLevel.ERROR, _core_check("math/repeated-superscript")),
+    LintRule("math/unclosed-group", "TeX group is not closed.", RuleLevel.ERROR, _core_check("math/unclosed-group")),
+    LintRule("math/unclosed-left", "\\left has no matching \\right.", RuleLevel.ERROR, _core_check("math/unclosed-left")),
+    LintRule("math/unmatched-group-close", "TeX group closes without an opening group.", RuleLevel.ERROR, _core_check("math/unmatched-group-close")),
+    LintRule("math/unmatched-right", "\\right has no matching \\left.", RuleLevel.ERROR, _core_check("math/unmatched-right")),
+    LintRule("numbering/manual", "Number written by hand instead of a label and cross-reference.", RuleLevel.ERROR, _core_check("numbering/manual")),
+    LintRule("pandoc/duplicate-identifier", "Pandoc identifier is used more than once.", RuleLevel.ERROR, _core_check("pandoc/duplicate-identifier")),
+    LintRule("pandoc/missing-resource", "Pandoc resource does not exist.", check=_core_check("pandoc/missing-resource")),
+    LintRule("structure/bold-label", "Bold run-in label imitates a theorem-like environment.", check=_core_check("structure/bold-label")),
+    LintRule("structure/yaml-in-body", "YAML key written in the document body instead of the front matter.", RuleLevel.ERROR, _core_check("structure/yaml-in-body")),
+    LintRule("structure/heading-in-fenced-div", "Heading is nested inside a fenced div.", check=_core_check("structure/heading-in-fenced-div")),
+    LintRule("structure/nested-fenced-div", "Fenced div is nested inside another fenced div.", check=_core_check("structure/nested-fenced-div")),
+    LintRule("structure/statement-boundary", "Proof/example structure must not be nested inside a statement block.", check=_core_check("structure/statement-boundary")),
+    LintRule("prose/untyped-vague-claim", "Vague vanishing/naturality prose must name its mathematical referent.", check=_core_check("prose/untyped-vague-claim")),
+    LintRule("prose/untyped-map-reference", "Adjectival map prose must have a nearby typed arrow.", check=_core_check("prose/untyped-map-reference")),
+    LintRule("style/bare-url", "Bare URL violates the selected style.", RuleLevel.OFF, _core_check("style/bare-url")),
+    LintRule("style/fence-marker", "Code-fence marker differs from the document convention.", RuleLevel.OFF, _core_check("style/fence-marker")),
+    LintRule("style/heading-punctuation", "Heading punctuation violates the selected style.", RuleLevel.OFF, _core_check("style/heading-punctuation")),
+    LintRule("style/line-length", "Line exceeds the configured maximum length.", RuleLevel.OFF, _line_length_check),
+    LintRule("style/no-inline-html", "Inline HTML is disabled by the selected style.", RuleLevel.OFF, _core_check("style/no-inline-html")),
+    LintRule("style/required-h1", "Document must contain an H1.", RuleLevel.OFF, _core_check("style/required-h1")),
+    LintRule("style/unordered-list-marker", "Unordered-list marker differs from the document convention.", RuleLevel.OFF, _core_check("style/unordered-list-marker")),
 )
 
 
@@ -2543,7 +2275,6 @@ __all__ = (
     "RuleFinding",
     "StyleRule",
     "lint_rule_findings",
-    "locate_after",
     "mask_tex_comments",
     "pandoc_attr",
     "pandoc_math_regions",

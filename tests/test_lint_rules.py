@@ -991,3 +991,15 @@ def test_reference_format_ignores_carriage_returns_with_exact_span(identifier: s
     source = f"See {identifier}.\n"
     (finding,) = [d for d in lint_text(source) if d.rule == "link/reference-format"]
     assert (finding.line, finding.column, finding.end_line, finding.end_column) == (1, 5, 1, source.index(".") + 1)
+
+
+def test_missing_link_target_is_reported_at_the_link_and_not_at_equal_text_before_it() -> None:
+    text = "First come the notes and (notes.md), only as words.\n\nSee [the notes](notes.md).\n"
+    found = [item for item in lint_text(text, source_path=Path("/nowhere/page.md")) if item.rule == "link/missing-local-target"]
+    assert [(item.line, item.column) for item in found] == [(3, 6)]
+
+
+def test_repeated_blocks_each_keep_their_own_finding() -> None:
+    text = "\n\n".join(["See [the notes](notes.md)."] * 3) + "\n"
+    found = [item for item in lint_text(text, source_path=Path("/nowhere/page.md")) if item.rule == "link/missing-local-target"]
+    assert [item.line for item in found] == [1, 3, 5]

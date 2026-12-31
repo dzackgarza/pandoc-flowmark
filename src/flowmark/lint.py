@@ -57,6 +57,7 @@ from flowmark.pandoc_lint import (
     parse_pandoc_for_lint,
 )
 from flowmark.pandoc_reader import PandocResourceError
+from flowmark.source_index import LineIndex
 
 
 class Severity(StrEnum):
@@ -122,31 +123,11 @@ class LintOptions:
         )
 
 
-def _offset_to_point(text: str, offset: int) -> tuple[int, int]:
-    """Convert a source offset to a 1-based ``(line, column)`` pair."""
-    offset = min(max(offset, 0), len(text))
-    line = text.count("\n", 0, offset) + 1
-    last_newline = text.rfind("\n", 0, offset)
-    column = offset - last_newline
-    return line, column
-
-
-def _point_to_offset(text: str, line: int, column: int) -> int:
-    lines = text.split("\n")
-    line_index = max(0, min(len(lines) - 1, line - 1))
-    start = sum(len(item) + 1 for item in lines[:line_index])
-    visible = lines[line_index].rstrip("\r")
-    return min(start + len(visible), start + max(0, column - 1))
-
-
-def _diagnostics_from_findings(
-    text: str,
-    findings: list[RuleFinding],
-) -> list[LintDiagnostic]:
+def _diagnostics_from_findings(lines: LineIndex, findings: list[RuleFinding]) -> list[LintDiagnostic]:
     diagnostics: list[LintDiagnostic] = []
     for finding in findings:
-        line, column = _offset_to_point(text, finding.start)
-        end_line, end_column = _offset_to_point(text, finding.end)
+        line, column = lines.point(finding.start)
+        end_line, end_column = lines.point(finding.end)
         diagnostics.append(
             LintDiagnostic(
                 rule=finding.rule,
@@ -181,18 +162,15 @@ def _pandoc_message_rule(message: PandocMessage) -> str:
     return "pandoc/parse-error" if message.severity == "error" else "pandoc/warning"
 
 
-def _pandoc_message_finding(text: str, message: PandocMessage) -> RuleFinding:
+def _pandoc_message_finding(lines: LineIndex, message: PandocMessage) -> RuleFinding:
     line = message.line or 1
     column = message.column or 1
-    lines = text.split("\n")
-    line_index = max(0, min(len(lines) - 1, line - 1))
-    end_column = min(len(lines[line_index].rstrip("\r")) + 1, column + 1)
     return RuleFinding(
         rule=_pandoc_message_rule(message),
         severity="error" if message.severity == "error" else "warning",
         message=message.message,
-        start=_point_to_offset(text, line, column),
-        end=_point_to_offset(text, line, end_column),
+        start=lines.offset(line, column),
+        end=lines.offset(line, column + 1),
     )
 
 
@@ -285,9 +263,10 @@ def lint_text(
     registry = _registry(options)
     settings = _effective_settings(options)
     validate_rule_settings(registry, settings)
+    lines = LineIndex(text)
     try:
         pandoc = parse_pandoc_for_lint(text)
-        findings = [_pandoc_message_finding(text, message) for message in pandoc.messages]
+        findings = [_pandoc_message_finding(lines, message) for message in pandoc.messages]
         if pandoc.document is not None:
             findings.extend(
                 run_registered_rules(
@@ -304,12 +283,9 @@ def lint_text(
     except PandocLintUnavailableError as error:
         raise RuntimeError(str(error)) from error
     except PandocResourceError as error:
-        return _diagnostics_from_findings(
-            text,
-            [_pandoc_message_finding(text, PandocMessage("error", str(error), None, None))],
-        )
+        return _diagnostics_from_findings(lines, [_pandoc_message_finding(lines, PandocMessage("error", str(error), None, None))])
     findings = apply_rule_policy(findings, registry, settings)
-    diagnostics = _diagnostics_from_findings(text, findings)
+    diagnostics = _diagnostics_from_findings(lines, findings)
     diagnostics.sort(key=lambda item: (item.line, item.column, item.rule))
     return diagnostics
 
@@ -342,16 +318,9 @@ def fix_text(
     applied: list[LintDiagnostic] = []
     diagnostics = lint_text(text, options, source_path=source_path)
     for _ in range(_MAX_FIX_PASSES):
+        lines = LineIndex(text)
         edits = sorted(
-            (
-                (
-                    _point_to_offset(text, item.line, item.column),
-                    _point_to_offset(text, item.end_line, item.end_column),
-                    item,
-                )
-                for item in diagnostics
-                if item.fix is not None
-            ),
+            ((lines.offset(item.line, item.column), lines.offset(item.end_line, item.end_column), item) for item in diagnostics if item.fix is not None),
             key=lambda edit: (edit[0], edit[1]),
         )
         pieces: list[str] = []
