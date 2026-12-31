@@ -14,11 +14,12 @@ by the caller.
 
 from __future__ import annotations
 
+import functools
 import mimetypes
 import re
 import unicodedata
 from bisect import bisect_right
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
@@ -42,6 +43,7 @@ from flowmark.pandoc_lint import (
     walk_pandoc,
 )
 from flowmark.pandoc_reader import (
+    READINGS_KEPT,
     LocatedNode,
     SourceRange,
     located_source_nodes,
@@ -508,21 +510,24 @@ def _build_literal_protected_map(text: str, frontmatter: _Frontmatter | None) ->
     return protected
 
 
-def _located_spans(text: str) -> list[tuple[LocatedNode, int, int]]:
+@functools.lru_cache(maxsize=READINGS_KEPT)
+def _located_spans(text: str) -> tuple[tuple[LocatedNode, int, int], ...]:
+    """Each source node of `text` with its offsets, computed once for all rules."""
     starts = [line.start for line in _lines(text)] + [len(text)]
-    return [
+    return tuple(
         (
             located,
             starts[located.source_range.start.line - 1] + located.source_range.start.column - 1,
             starts[located.source_range.end.line - 1] + located.source_range.end.column - 1,
         )
         for located in located_source_nodes(text, pandoc_executable())
-    ]
+    )
 
 
-def _pandoc_source_spans(text: str) -> list[tuple[dict[str, PandocJson], int, int]]:
+@functools.lru_cache(maxsize=READINGS_KEPT)
+def _pandoc_source_spans(text: str) -> tuple[tuple[dict[str, PandocJson], int, int], ...]:
     """Each Pandoc node with its source offsets, from pandoc-flowmark's positions."""
-    return [(located.node, start, end) for located, start, end in _located_spans(text)]
+    return tuple((located.node, start, end) for located, start, end in _located_spans(text))
 
 
 def _is_structural_raw_tex(node: dict[str, PandocJson]) -> bool:
@@ -546,7 +551,8 @@ def _is_literal_inline(node: dict[str, PandocJson]) -> bool:
     return kind in {"RawInline", "RawBlock"} and isinstance(content, list) and content[0] == "html"
 
 
-def _math_regions(text: str) -> list[tuple[int, int]]:
+@functools.lru_cache(maxsize=READINGS_KEPT)
+def _math_regions(text: str) -> tuple[tuple[int, int], ...]:
     """Source span of the TeX inside each Pandoc ``Math`` node, delimiters excluded."""
     regions: list[tuple[int, int]] = []
     for node, start, end in _pandoc_source_spans(text):
@@ -555,7 +561,7 @@ def _math_regions(text: str) -> list[tuple[int, int]]:
 
         width = 1 if text.startswith("$", start) and not text.startswith("$$", start) else 2
         regions.append((start + width, end - width))
-    return regions
+    return tuple(regions)
 
 
 def _mask_romanized_math(text: str) -> str:
@@ -882,7 +888,7 @@ def _paragraph_span(text: str, start: int, end: int) -> tuple[int, int]:
 
 
 def _has_math_region(
-    regions: list[tuple[int, int]],
+    regions: Sequence[tuple[int, int]],
     start: int,
     end: int,
 ) -> bool:
@@ -2167,7 +2173,7 @@ def source_literal_protected_map(text: str, frontmatter: _Frontmatter | None) ->
     return _build_literal_protected_map(text, frontmatter)
 
 
-def pandoc_math_regions(text: str) -> list[tuple[int, int]]:
+def pandoc_math_regions(text: str) -> tuple[tuple[int, int], ...]:
     return _math_regions(text)
 
 

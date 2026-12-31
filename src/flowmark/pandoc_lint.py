@@ -8,6 +8,7 @@ syntax and must not produce a correctness diagnostic.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from typing import Literal, cast
 
 from flowmark.pandoc_dialect import PANDOC_LINT_FORMAT
 from flowmark.pandoc_reader import (
+    READINGS_KEPT,
     PandocUnavailableError,
     pandoc_executable,
     run_pandoc_reader,
@@ -96,18 +98,27 @@ def _messages(stderr: str, unmarked: PandocSeverity) -> tuple[PandocMessage, ...
     return tuple(result)
 
 
+@functools.lru_cache(maxsize=READINGS_KEPT)
+def _lint_reading(pandoc_exe: str, text: str) -> tuple[str | None, tuple[PandocMessage, ...]]:
+    """Pandoc's JSON reading of `text`, or None where Pandoc refuses it, and its messages."""
+    completed = run_pandoc_reader(pandoc_exe, PANDOC_LINT_FORMAT, text)
+    if completed.returncode != 0:
+        return None, _messages(completed.stderr, "error")
+    return completed.stdout, _messages(completed.stderr, "warning")
+
+
 def parse_pandoc_for_lint(text: str) -> PandocLintDocument:
-    """Parse exact authored text with the canonical Pandoc reader dialect."""
+    """
+    Parse exact authored text with the canonical Pandoc reader dialect. Each call
+    returns a new tree, so a rule may change it.
+    """
     try:
         pandoc = pandoc_executable()
     except PandocUnavailableError as error:
         raise PandocLintUnavailableError(str(error)) from error
-    completed = run_pandoc_reader(pandoc, PANDOC_LINT_FORMAT, text)
-    messages = _messages(completed.stderr, "error" if completed.returncode != 0 else "warning")
-    if completed.returncode != 0:
-        return PandocLintDocument(None, messages)
-    parsed = cast("dict[str, PandocJson]", json.loads(completed.stdout))
-    return PandocLintDocument(parsed, messages)
+    reading, messages = _lint_reading(pandoc, text)
+    document = None if reading is None else cast("dict[str, PandocJson]", json.loads(reading))
+    return PandocLintDocument(document, messages)
 
 
 def walk_pandoc(value: PandocJson) -> list[dict[str, PandocJson]]:

@@ -32,6 +32,13 @@ class PandocResourceError(PandocParseError):
 PANDOC_PARSE_TIMEOUT_SECONDS = 10
 PANDOC_HEAP_LIMIT_MIB = 512
 
+READINGS_KEPT = 8
+"""
+How many texts each cached reading holds. The rules and passes of one run ask for the
+same text many times, and a worker of `flowmark-server` lints a text again when only
+its context has changed. A worker stays alive, so what it keeps has to stay small.
+"""
+
 
 def run_pandoc_reader(
     pandoc_exe: str,
@@ -104,7 +111,7 @@ def pandoc_executable() -> str:
     return executable
 
 
-@functools.lru_cache(maxsize=32)
+@functools.lru_cache(maxsize=READINGS_KEPT)
 def reader_json(pandoc_exe: str, reader_format: str, source: str) -> str:
     """
     Pandoc's JSON reading of `source`. Formatting passes that change nothing leave
@@ -131,7 +138,7 @@ def read_source_ast(source: str, pandoc_exe: str) -> PandocJson:
     return ast
 
 
-@functools.lru_cache(maxsize=32)
+@functools.lru_cache(maxsize=READINGS_KEPT)
 def located_source_nodes(source: str, pandoc_exe: str) -> tuple[LocatedNode, ...]:
     """
     `located_nodes` of `read_source_ast(source, pandoc_exe)`, read once for each
