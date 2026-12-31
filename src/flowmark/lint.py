@@ -61,8 +61,13 @@ from flowmark.source_index import LineIndex
 
 
 class Severity(StrEnum):
-    """Severity levels emitted by Flowmark's linter."""
+    """Severity levels emitted by Flowmark's linter: those of the Language Server Protocol.
 
+    A hint is a choice that the author has, such as a macro for a notation: nothing is
+    wrong with the text, so an editor offers it without counting it as a problem.
+    """
+
+    HINT = "hint"
     INFO = "info"
     ERROR = "error"
     WARNING = "warning"

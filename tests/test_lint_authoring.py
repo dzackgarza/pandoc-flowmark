@@ -55,6 +55,7 @@ def test_tex_macro_sources_drive_unknown_and_candidate_rules(tmp_path: Path) -> 
     prefer = next(diagnostic for diagnostic in diagnostics if diagnostic.rule == "math/user-macro-candidates")
     assert prefer.data == {"candidates": ("\\RR",)}
     assert next(d for d in diagnostics if d.rule == "math/notation-consistency").severity.value == "info"
+    assert prefer.severity.value == "hint"
 
 
 def test_packages_of_pandocs_latex_template_are_loaded() -> None:
@@ -805,8 +806,38 @@ def test_a_document_without_a_citation_needs_no_bibliography(tmp_path: Path) -> 
     broken.write_text("@article{Nikulin80, author={")
     context = options({"references": {"bibliographies": [str(broken)], "reference_families": ["thm"]}})
     assert all(item.rule != "citation/missing-bibliography-entry" for item in lint_text("See @thm:main.\n", context))
-    with pytest.raises(ValueError, match="broken.bib"):
-        _ = lint_text("See @Nikulin80.\n", context)
+
+
+@pytest.mark.parametrize("content", [None, "@article{Nikulin80, author={"])
+def test_a_bibliography_that_cannot_be_read_is_a_finding_and_the_rest_is_checked(tmp_path: Path, content: str | None) -> None:
+    """The document is not at fault: its other findings must still reach the author."""
+    bibliography = tmp_path / "references.bib"
+    if content is not None:
+        bibliography.write_text(content)
+    context = options({"references": {"bibliographies": [str(bibliography)]}})
+    diagnostics = lint_text("# One\n\n### Three\n\nSee @Nikulin80 and @Kon97.\n", context)
+    assert [(item.rule, item.line, item.severity) for item in diagnostics if item.rule.startswith("citation/")] == [("citation/unreadable-bibliography", 5, "error")]
+    assert "heading/increment" in {item.rule for item in diagnostics}
+
+
+def test_a_missing_bibliography_is_reported_once_where_the_metadata_names_it(tmp_path: Path) -> None:
+    document = tmp_path / "talk.md"
+    context = options({"references": {"bibliographies": [str(tmp_path / "references.bib")]}})
+    source = "---\nbibliography: ./references.bib\n---\n\nSee @Nikulin80.\n"
+    diagnostics = lint_text(source, context, source_path=document)
+    assert [(item.rule, item.line) for item in diagnostics] == [("pandoc/missing-resource", 2)]
+
+
+def test_a_macro_that_sets_wide_space_is_no_candidate_for_the_same_text_without_it(tmp_path: Path) -> None:
+    macros = tmp_path / "defs.tex"
+    macros.write_text("\\newcommand{\\qtext}[1]{{\\quad \\operatorname{#1} \\quad}}\n")
+    context = options(tex_context({"macro_sources": [str(macros)]}))
+
+    def candidates(source: str) -> list[str]:
+        return [suggestion.replacement for item in lint_text(source, context) if item.rule == "math/user-macro-candidates" for suggestion in item.suggestions]
+
+    assert candidates("Let $\\operatorname{Prim}(X)$.\n") == []
+    assert candidates("Let $A \\quad \\operatorname{and} \\quad B$.\n") == ["\\qtext{and}"]
 
 
 def test_document_bibliography_metadata_is_read_relative_to_the_document(

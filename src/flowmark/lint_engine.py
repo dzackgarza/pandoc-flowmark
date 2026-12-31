@@ -26,6 +26,7 @@ class RuleLevel(StrEnum):
     """Configured state/severity of a named lint rule."""
 
     OFF = "off"
+    HINT = "hint"
     INFO = "info"
     WARNING = "warning"
     ERROR = "error"

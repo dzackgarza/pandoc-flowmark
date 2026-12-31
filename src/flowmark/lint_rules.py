@@ -1645,7 +1645,7 @@ def _file_path_findings(text: str) -> list[RuleFinding]:
         findings.append(
             RuleFinding(
                 "link/file-path",
-                "error",
+                "warning",
                 f"`{code}` hard-codes a file path. Refer to the file in a form "
                 "that tools resolve: a cross-reference (`@id`), a wikilink "
                 "(`[[Name]]`), or a relative Markdown link.",
@@ -2222,7 +2222,7 @@ _BUILTIN_RULES = (
     LintRule("heading/increment", "Heading level skips one or more levels.", check=_core_check("heading/increment")),
     LintRule("heading/multiple-h1", "Document contains more than one H1.", check=_core_check("heading/multiple-h1")),
     LintRule("link/empty-destination", "Link has an empty destination.", check=_core_check("link/empty-destination")),
-    LintRule("link/file-path", "Inline code hard-codes a file path instead of linking the file.", RuleLevel.ERROR, _core_check("link/file-path")),
+    LintRule("link/file-path", "Inline code hard-codes a file path instead of linking the file.", check=_core_check("link/file-path")),
     LintRule("table/dropped-cells", "Pipe table row has text past the table's columns; Pandoc drops it.", RuleLevel.ERROR, _core_check("table/dropped-cells")),
     LintRule("tikz/fence-attributes", "Use Pandoc fence syntax for TikZ attributes.", RuleLevel.ERROR, _core_check("tikz/fence-attributes")),
     LintRule("tikz/environment-wrapper", "Place standalone diagrams outside Markdown math delimiters.", RuleLevel.ERROR, _core_check("tikz/environment-wrapper")),

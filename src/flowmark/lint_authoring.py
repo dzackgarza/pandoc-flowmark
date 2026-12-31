@@ -187,7 +187,7 @@ _DEF_DEFINITION = re.compile(r"\\(?:def|gdef|edef|xdef)\s*\\(?P<name>[A-Za-z@]+)
 _PAIRED_DELIMITER_DEFINITION = re.compile(r"\\DeclarePairedDelimiter(?:X|XPP)?\*?\s*(?:\{\s*)?" + r"\\(?P<name>[A-Za-z@]+)\s*\}?\s*")
 _TRAILING_ARGUMENT = re.compile(r"#(?P<number>[1-9])$")
 _LEADING_ARGUMENT = re.compile(r"^#(?P<number>[1-9])")
-_IGNORED_MATCH_CONTROL_WORDS = frozenset({"left", "right", "quad", "qquad"})
+_IGNORED_MATCH_CONTROL_WORDS = frozenset({"left", "right"})
 _IGNORED_MATCH_CONTROL_SYMBOLS = frozenset({",", "!", ";", ":", " "})
 _PACKAGE_DECLARATION = re.compile(r"\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?P<names>[^{}]+)\}")
 _DOCUMENT_CLASS_DECLARATION = re.compile(r"\\documentclass\s*(?:\[[^\]]*\]\s*)?\{(?P<name>[^{}]+)\}")
@@ -2351,7 +2351,7 @@ def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding
             findings.append(
                 RuleFinding(
                     rule,
-                    "warning",
+                    "error",
                     f"Undefined reference `@{key}`." + _did_you_mean([f"@{item}" for item in likely]),
                     start,
                     end,
@@ -2523,29 +2523,68 @@ def _misnamed_elsewhere(data: Mapping[str, object]) -> Mapping[str, object]:
     return _mapping(data.get("misnamed_labels"))
 
 
-def _citation_keys(context: RuleContext) -> frozenset[str] | None:
-    """Keys of the document's bibliography, or None when it has none to check against.
+def _bibliography_paths(context: RuleContext) -> list[Path]:
+    """The files of the document's bibliography.
 
     The files are ``references.bibliographies`` from the lint context when the
     host supplies them (the host's citation renderer uses the same list), else
     the document's own ``bibliography`` metadata. Relative paths resolve from
-    the document's directory. A metadata file that does not exist is reported
-    by ``pandoc/missing-resource``; with it missing, no key can be judged.
+    the document's directory.
     """
 
     base = context.source_path.parent if context.source_path is not None else Path.cwd()
     configured = _reference_data(context).get("bibliographies")
     if configured is not None:
-        paths = [base / Path(item).expanduser() for item in _strings(configured)]
-    else:
-        value = _mapping(context.pandoc_document.get("meta")).get("bibliography")
-        authored = core.meta_strings(cast(PandocJson, value)) if value is not None else []
-        paths = [base / Path(item).expanduser() for item in authored]
-        if any(not record_path(path).is_file() for path in paths):
+        return [base / Path(item).expanduser() for item in _strings(configured)]
+    return _authored_bibliographies(context, base)
+
+
+def _authored_bibliographies(context: RuleContext, base: Path) -> list[Path]:
+    value = _mapping(context.pandoc_document.get("meta")).get("bibliography")
+    authored = core.meta_strings(cast(PandocJson, value)) if value is not None else []
+    return [base / Path(item).expanduser() for item in authored]
+
+
+def _citation_keys(context: RuleContext) -> frozenset[str] | None:
+    """Keys of the document's bibliography, or None when it has none to check against.
+
+    With one of the files missing or malformed no key can be judged: the
+    entry can be in that file. Another file than the document is wrong then,
+    so the check of the document goes on without this one rule.
+    """
+    paths = _bibliography_paths(context)
+    keys = set[str]()
+    for path in paths:
+        try:
+            keys |= bibliography_keys(path)
+        except (OSError, ValueError):
             return None
-    if not paths:
-        return None
-    return frozenset[str]().union(*(bibliography_keys(path) for path in paths))
+    return frozenset(keys) if paths else None
+
+
+def _unreadable_bibliographies(context: RuleContext, start: int, end: int) -> Iterable[RuleFinding]:
+    """Each file of the bibliography that gives no keys, at the citation that needs it.
+
+    ``pandoc/missing-resource`` reports a missing file at the metadata that names it.
+    """
+    base = context.source_path.parent if context.source_path is not None else Path.cwd()
+    named = {path.resolve() for path in _authored_bibliographies(context, base)}
+    for path in _bibliography_paths(context):
+        missing = not record_path(path).is_file()
+        if missing and path.resolve() in named and context.source_path is not None:
+            continue
+        try:
+            _ = bibliography_keys(path)
+        except (OSError, ValueError) as error:
+            cause = "The file does not exist." if missing else str(error)
+            yield RuleFinding(
+                "citation/unreadable-bibliography",
+                "error",
+                f"The citations are not checked against the bibliography `{path.name}`. {cause}",
+                start,
+                end,
+                data={"path": str(path)},
+            )
 
 
 def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
@@ -2563,6 +2602,11 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     # `reference/class-family-mismatch` reports a key that names a block.
     misnamed = set[str]() if citation_keys is None else {block.key for block in _misnamed_blocks(context)} | set(_misnamed_elsewhere(data))
     findings: list[RuleFinding] = []
+    if rule == "citation/unreadable-bibliography":
+        if not cites_a_work:
+            return findings
+        first = next(placed for placed in citing if any(_reference_family(key, data) is None for key in _cite_items(cast(Mapping[str, object], placed.node))))
+        return list(_unreadable_bibliographies(context, *first.locate(context.text, (_cite_source(cast(Mapping[str, object], first.node)),))))
     similar_keys: dict[str, list[str]] = {}
     for placed in citing:
         node = placed.node
@@ -2810,13 +2854,13 @@ def register_authoring_rules(registry: RuleRegistry) -> None:
             LintRule(
                 "math/user-macro-candidates",
                 "Math that one of the user's macros can express.",
-                RuleLevel.INFO,
+                RuleLevel.HINT,
                 _user_macro_candidates,
             ),
             LintRule(
                 "math/script-macro-candidates",
                 "Symbolic scripts with several possible semantic macro meanings.",
-                RuleLevel.INFO,
+                RuleLevel.HINT,
                 lambda context, options: _script_macro_candidates(context),
             ),
             LintRule(
@@ -2896,6 +2940,7 @@ def register_authoring_rules(registry: RuleRegistry) -> None:
             LintRule(
                 "reference/missing-workspace-definition",
                 "Cross-reference to an ID that no document defines.",
+                RuleLevel.ERROR,
                 check=_snapshot_check("reference/missing-workspace-definition"),
             ),
             LintRule(
@@ -2908,6 +2953,12 @@ def register_authoring_rules(registry: RuleRegistry) -> None:
                 "Citation key is not in the bibliography.",
                 RuleLevel.ERROR,
                 _citation_check("citation/missing-bibliography-entry"),
+            ),
+            LintRule(
+                "citation/unreadable-bibliography",
+                "Bibliography cannot be read, so the citations are not checked against it.",
+                RuleLevel.ERROR,
+                _citation_check("citation/unreadable-bibliography"),
             ),
             LintRule(
                 "link/missing-wikilink-target",

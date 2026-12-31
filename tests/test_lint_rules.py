@@ -835,8 +835,8 @@ def test_math_notation_rules_are_quiet_on_prose_code_math_and_urls() -> None:
     assert "math/unicode-symbol" not in rules
 
 
-def rule_lines(source: str, rule: str) -> list[int]:
-    return [diagnostic.line for diagnostic in lint_text(source) if diagnostic.rule == rule and diagnostic.severity == "error"]
+def rule_lines(source: str, rule: str, severity: str = "error") -> list[int]:
+    return [diagnostic.line for diagnostic in lint_text(source) if diagnostic.rule == rule and diagnostic.severity == severity]
 
 
 def test_yaml_keys_after_the_front_matter_are_errors() -> None:
@@ -869,14 +869,14 @@ def test_prose_and_literal_yaml_are_not_yaml_in_body(source: str) -> None:
     assert rule_lines(source, "structure/yaml-in-body") == []
 
 
-def test_file_paths_in_inline_code_are_errors() -> None:
+def test_file_paths_in_inline_code_are_reported() -> None:
     source = (
         "Provenance: `/home/user/notebooks/Coble Lattice Invariants.ipynb` and\n"
         "`.../sage-scripts/init.sage`.\n\n"
         "`content_pandoc/sections/Open_Problems/Open_Problems.md` records it.\n\n"
         "See `~/notes/x.md`, `../draft.tex` and `README.md`.\n"
     )
-    assert rule_lines(source, "link/file-path") == [1, 2, 4, 6, 6, 6]
+    assert rule_lines(source, "link/file-path", "warning") == [1, 2, 4, 6, 6, 6]
 
 
 @pytest.mark.parametrize(
@@ -890,7 +890,7 @@ def test_file_paths_in_inline_code_are_errors() -> None:
     ],
 )
 def test_code_that_is_not_a_file_path_passes(source: str) -> None:
-    assert rule_lines(source, "link/file-path") == []
+    assert rule_lines(source, "link/file-path", "warning") == []
 
 
 def test_table_rows_wider_than_the_header_are_errors() -> None:
