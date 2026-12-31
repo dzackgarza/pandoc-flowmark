@@ -2557,7 +2557,7 @@ def _citation_keys(context: RuleContext) -> frozenset[str] | None:
     for path in paths:
         try:
             keys |= bibliography_keys(path)
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return None
     return frozenset(keys) if paths else None
 
