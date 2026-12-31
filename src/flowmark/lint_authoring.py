@@ -526,6 +526,10 @@ class TexContextVocabulary:
     index: Path
     packages: tuple[str, ...]
 
+    def to_json(self) -> dict[str, object]:
+        """The stable JSON representation that editors read."""
+        return {"version": 1, "index": str(self.index), "packages": list(self.packages)}
+
 
 def tex_context_vocabulary(
     data: Mapping[str, object],

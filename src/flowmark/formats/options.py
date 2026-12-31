@@ -59,3 +59,21 @@ class FormatOptions:
 
 
 DEFAULT_OPTIONS = FormatOptions()
+
+
+def markdown_options(
+    *,
+    semantic: bool = True,
+    width: int | None = None,
+    cleanups: bool = False,
+    smartquotes: bool = False,
+    ellipses: bool = False,
+    list_spacing: ListSpacing = ListSpacing.loose,
+) -> FormatOptions:
+    """
+    The options that the settings of a config file or a command line select for a
+    Markdown document. Without a `width`, semantic line breaks have no width.
+    """
+    passes = {Pass.cleanups: cleanups, Pass.smartquotes: smartquotes, Pass.ellipses: ellipses}
+    wrap: WrapMode = Semantic(width or 0) if semantic else Width(DEFAULT_WRAP_WIDTH if width is None else width)
+    return FormatOptions(wrap, frozenset(name for name, enabled in passes.items() if enabled), list_spacing)

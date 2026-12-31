@@ -25,11 +25,12 @@ consume the same diagnostics without importing GUI/editor code.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
+from flowmark.config import LintConfig
 from flowmark.lint_authoring import register_authoring_rules
 from flowmark.lint_engine import (
     LintRule,
@@ -107,6 +108,18 @@ class LintOptions:
     plugins: tuple[str, ...] = ()
     context: Mapping[str, object] = field(default_factory=_empty_object_mapping)
     discover_plugins: bool = True
+
+    @classmethod
+    def from_config(cls, config: LintConfig, styles: Iterable[StyleRule] = ()) -> LintOptions:
+        """The policy that the settings of a config file, a command line or an editor give."""
+        return cls(
+            styles=frozenset(styles),
+            max_line_length=config.max_line_length,
+            rules=config.rules,
+            plugins=config.plugins,
+            context=config.context,
+            discover_plugins=config.discover_plugins is not False,
+        )
 
 
 def _offset_to_point(text: str, offset: int) -> tuple[int, int]:
