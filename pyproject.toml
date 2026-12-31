@@ -38,7 +38,9 @@ classifiers = [
 
 dependencies = [
     "pathspec>=0.12.1",
+    "pebble>=5.2.3",
     "platformdirs>=4.2",
+    "pygls>=3.0.0",
     "rapidfuzz>=3.9",
     "strif>=3.0.1",
     "typing-extensions>=4.12.2",
@@ -61,6 +63,7 @@ dev = [
 # Add script entry points here.
 flowmark = "flowmark.cli:main"
 flowmark-lint = "flowmark.lint_cli:main"
+flowmark-server = "flowmark.language_server:main"
 
 
 

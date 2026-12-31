@@ -506,6 +506,39 @@ A package is active when the core of the index, the `packages` and `classes` of 
 `flowmark-lint --tex-vocabulary --format json` prints the path of the index and the packages that the table and the macro sources activate, without a document, so an editor can complete the same commands that the rule accepts: it adds the packages that the raw TeX of its document loads.
 The other context tables are `references` (`snapshot`, `resolutions`, `theorem_families`, `theorem_class_to_prefix`, `referenceable_div_classes`, `proof_div_classes`, `family_aliases`), `wikilinks`, and `compiler` (`tikz.diagnostics`).
 
+## Language server
+
+`flowmark-server` is Flowmark as a [language server](https://microsoft.github.io/language-server-protocol/) on standard input and output.
+An editor keeps one server running instead of starting a command for each request, as `ruff server` replaced the process per request of `ruff-lsp`.
+The server runs the same linter and formatter as the commands.
+
+| Request | Answer |
+| --- | --- |
+| `textDocument/diagnostic` | The diagnostics of `flowmark-lint`. `Diagnostic.data` holds the `suggestions`, the `fix` and the `data` of the rule. |
+| `textDocument/codeAction` | A quick fix for each suggestion of the diagnostics in the request, with the machine `fix` preferred. For the kind `source.fixAll.flowmark`, the edit of `flowmark-lint --fix`. |
+| `textDocument/formatting` | The edit of `flowmark`. |
+| `workspace/executeCommand`, `flowmark.texVocabulary` | The answer of `flowmark-lint --tex-vocabulary --format json` for the document URI in the arguments. |
+
+The settings have the keys of a config file and override the config file of the document, one rule and one context table at a time.
+The server asks for them before each answer with `workspace/configuration`, section `flowmark`, and the document as `scopeUri`.
+So an editor can give each document its own lint context, for example the references of its workspace:
+
+```json
+{
+  "lint": {
+    "rules": { "math/subset-notation": "off" },
+    "context": { "tex": { "packages": ["amssymb"] } }
+  }
+}
+```
+
+An editor without `workspace/configuration` gives the settings as `initializationOptions.settings`, or in `workspace/didChangeConfiguration` under `flowmark`.
+When a setting or another file that a diagnostic depends on has changed, the editor asks for the diagnostics again.
+
+`$/cancelRequest` stops the work of a request, its Pandoc process included.
+A request that cannot be answered, for example because of a wrong config file, gets the error `RequestFailed` with the reason.
+
 ## Project Docs
 
 For development workflows, see [development.md](docs/development.md).
+For the subsystems, with diagrams and source references, see the [architecture map](ARCHITECTURE.md).

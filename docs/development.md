@@ -137,6 +137,25 @@ The underlying Markdown-parser pathology is already tracked upstream in
 `"[a*b] " * 48` reproduces the bracket/emphasis interaction without the original
 SageMath document. Use the real reader with a deadline when investigating it.
 
+## The Language Server
+
+`src/flowmark/language_server.py` holds the protocol side of `flowmark-server`, on
+[pygls](https://pygls.readthedocs.io/), and `src/flowmark/server_jobs.py` the work on one
+document, which runs in worker processes that stay alive. The checks are Python code
+that would hold up every other message of a single process, so the work is in processes,
+as in Black's `blackd`. Ruff's server uses threads for it, which Rust allows.
+
+[Pebble](https://pebble.readthedocs.io/) provides the process pool, because it can end
+one running job and replace its worker. The pool of the standard library cannot.
+A worker leads its own process group, so the end of a job reaches its Pandoc process.
+
+Each reading still starts one Pandoc process. `pandoc server` would keep one process for
+all readings, but it has no request to stop a conversion, only a time limit for all of
+them, and its heap limit would count for all conversions together: one document that
+exhausts it would end the readings of the others. A worker keeps its last readings
+instead (`READINGS_KEPT` in `pandoc_reader.py`), so a text whose context alone changed
+needs no Pandoc process at all.
+
 ## The Note Corpus
 
 `tests/notes` holds excerpts of real notes on which flowmark reported a false

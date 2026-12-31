@@ -142,7 +142,7 @@ def _register_plugin_object(registry: RuleRegistry, plugin: object, label: str) 
         if callable(register):
             _ = register(registry)
             return
-    raise TypeError(f"Lint plugin {label!r} must be a callable or expose register_lint_rules(registry)")
+    raise ImportError(f"Lint plugin {label!r} must be a callable or expose register_lint_rules(registry)")
 
 
 def _load_plugin_module(specifier: str) -> ModuleType:

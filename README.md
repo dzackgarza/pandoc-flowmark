@@ -1,6 +1,4 @@
 <!-- Generated from docs/shared/flowmark-readme-shared.md by `make readme`; edit that
-
-[Architecture map](ARCHITECTURE.md) — implemented subsystems, source references, diagrams and machine-readable model.
 file, not this one.
 -->
 
@@ -10,7 +8,7 @@ file, not this one.
 
 pandoc-flowmark is a formatter and linter for [Pandoc Markdown](https://pandoc.org/MANUAL.html#pandocs-markdown).
 It reads every document with one Pandoc reader, edits only the source ranges that the reader reports, and refuses to write a result whose Pandoc parse means something different.
-It installs the `flowmark` and `flowmark-lint` commands and the `flowmark` Python package.
+It installs the `flowmark`, `flowmark-lint` and `flowmark-server` commands and the `flowmark` Python package.
 
 It started as a fork of [jlevy/flowmark](https://github.com/jlevy/flowmark), a CommonMark-based formatter.
 
@@ -456,17 +454,26 @@ flowmark-lint --max-line-length 100 README.md
 
 Editor/stdin clients can supply `--source-path PATH` so relative links and cross-file Markdown fragments are checked against the document’s real location.
 
-For caching lint results, pass `--depfile PATH` to write a UTF-8 JSON dependency manifest separately from the usual diagnostics. This works for stdin, individual files, directories, and globs, and also writes the manifest when lint finds violations (exit status 1). Use a fresh output path outside any input search tree; only consume a manifest from a completed invocation. An I/O error writing the manifest is a CLI error (exit status 2).
+For caching lint results, pass `--depfile PATH` to write a UTF-8 JSON dependency manifest separately from the usual diagnostics.
+This works for stdin, individual files, directories, and globs, and also writes the manifest when lint finds violations (exit status 1). Use a fresh output path outside any input search tree; only consume a manifest from a completed invocation.
+An I/O error writing the manifest is a CLI error (exit status 2).
 
 The version 1 manifest has four sorted, deduplicated collections:
 
 - `paths`: absolute paths consulted by lint, including missing candidates, configuration discovery, context files, macro sources, local links and resources, bibliographies, plugin sources and file-discovery ignore files.
-- `trees`: absolute recursive search roots, including roots that do not yet exist. Re-enumerate each root with `Path(root).rglob("*")` (including directories), not just the root's modification time.
+
+- `trees`: absolute recursive search roots, including roots that do not yet exist.
+  Re-enumerate each root with `Path(root).rglob("*")` (including directories), not just the root’s modification time.
+
 - `globs`: absolute macro-source patterns evaluated with `glob.glob(pattern, recursive=True)`.
+
 - `path_globs`: objects with `root` and `pattern` for document discovery, evaluated with `Path(root).glob(pattern)`.
 
-A cache must account for the existence and contents of each path and for the current membership and member states of every search descriptor. A missing path is a distinct state; adding a file in a previously empty nested directory must invalidate a cached miss even when the top-level root's modification time is unchanged. The manifest is the union over the invocation, not a separate list per document. Keep the stdin text (when applicable), CLI options, working directory, environment and installed lint implementation in the cache key as well. Lint extensions can report their own additional filesystem inputs by calling `record_path`, `record_tree`, `record_glob` or `record_path_glob` from `flowmark.lint_dependencies` at their corresponding read or search sites; arbitrary extension code is not intercepted.
-
+A cache must account for the existence and contents of each path and for the current membership and member states of every search descriptor.
+A missing path is a distinct state; adding a file in a previously empty nested directory must invalidate a cached miss even when the top-level root’s modification time is unchanged.
+The manifest is the union over the invocation, not a separate list per document.
+Keep the stdin text (when applicable), CLI options, working directory, environment and installed lint implementation in the cache key as well.
+Lint extensions can report their own additional filesystem inputs by calling `record_path`, `record_tree`, `record_glob` or `record_path_glob` from `flowmark.lint_dependencies` at their corresponding read or search sites; arbitrary extension code is not intercepted.
 
 ### Mathematical authoring rules
 
@@ -541,6 +548,36 @@ A package is active when the core of the index, the `packages` and `classes` of 
 `flowmark-lint --tex-vocabulary --format json` prints the path of the index and the packages that the table and the macro sources activate, without a document, so an editor can complete the same commands that the rule accepts: it adds the packages that the raw TeX of its document loads.
 The other context tables are `references` (`snapshot`, `resolutions`, `theorem_families`, `theorem_class_to_prefix`, `referenceable_div_classes`, `proof_div_classes`, `family_aliases`), `wikilinks`, and `compiler` (`tikz.diagnostics`).
 
+## Language server
+
+`flowmark-server` is Flowmark as a [language server](https://microsoft.github.io/language-server-protocol/) on standard input and output.
+An editor keeps one server running instead of starting a command for each request, as `ruff server` replaced the process per request of `ruff-lsp`. The server runs the same linter and formatter as the commands.
+
+| Request | Answer |
+| --- | --- |
+| `textDocument/diagnostic` | The diagnostics of `flowmark-lint`. `Diagnostic.data` holds the `suggestions`, the `fix` and the `data` of the rule. |
+| `textDocument/codeAction` | A quick fix for each suggestion of the diagnostics in the request, with the machine `fix` preferred. For the kind `source.fixAll.flowmark`, the edit of `flowmark-lint --fix`. |
+| `textDocument/formatting` | The edit of `flowmark`. |
+| `workspace/executeCommand`, `flowmark.texVocabulary` | The answer of `flowmark-lint --tex-vocabulary --format json` for the document URI in the arguments. |
+
+The settings have the keys of a config file and override the config file of the document, one rule and one context table at a time.
+The server asks for them before each answer with `workspace/configuration`, section `flowmark`, and the document as `scopeUri`. So an editor can give each document its own lint context, for example the references of its workspace:
+
+```json
+{
+  "lint": {
+    "rules": { "math/subset-notation": "off" },
+    "context": { "tex": { "packages": ["amssymb"] } }
+  }
+}
+```
+
+An editor without `workspace/configuration` gives the settings as `initializationOptions.settings`, or in `workspace/didChangeConfiguration` under `flowmark`. When a setting or another file that a diagnostic depends on has changed, the editor asks for the diagnostics again.
+
+`$/cancelRequest` stops the work of a request, its Pandoc process included.
+A request that cannot be answered, for example because of a wrong config file, gets the error `RequestFailed` with the reason.
+
 ## Project Docs
 
 For development workflows, see [development.md](docs/development.md).
+For the subsystems, with diagrams and source references, see the [architecture map](ARCHITECTURE.md).
