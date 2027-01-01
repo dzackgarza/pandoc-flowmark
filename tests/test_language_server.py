@@ -39,8 +39,8 @@ class Editor:
     def document(self) -> types.TextDocumentIdentifier:
         return types.TextDocumentIdentifier(self.uri)
 
-    def open(self, text: str) -> None:
-        self.client.text_document_did_open(types.DidOpenTextDocumentParams(types.TextDocumentItem(self.uri, "markdown", 1, text)))
+    def open(self, text: str, language: str = "markdown") -> None:
+        self.client.text_document_did_open(types.DidOpenTextDocumentParams(types.TextDocumentItem(self.uri, language, 1, text)))
 
     async def diagnostics(self) -> list[types.Diagnostic]:
         report = await self.client.text_document_diagnostic_async(types.DocumentDiagnosticParams(self.document))
@@ -197,6 +197,27 @@ def test_a_refusal_answers_the_request_and_the_server_goes_on(tmp_path: Path, se
         assert await editor.diagnostics() == []
 
     _run(tmp_path / "note.md", session)
+
+
+def test_a_latex_document_is_not_read_as_markdown(tmp_path: Path) -> None:
+    text = "\\section{A}  * One\nSee \\ref{gone}. $\\nosuchcommand$\n"
+    start = text.index("gone")
+    references = {
+        "resolutions": {"gone": {"status": "missing"}},
+        "snapshot": {"occurrences": [{"key": "gone", "wrapper": {"before": "", "after": ""}, "range": {"from": start, "to": start + 4}}]},
+    }
+
+    async def session(editor: Editor) -> None:
+        editor.open(text, "latex")
+        editor.settings = {"lint": {"context": {"references": references}}}
+        found = await editor.diagnostics()
+        assert [(item.code, item.range.start) for item in found] == [("reference/missing-workspace-definition", types.Position(1, len("See \\ref{")))]
+        with pytest.raises(JsonRpcException, match="Flowmark formats Markdown"):
+            _ = await editor.client.text_document_formatting_async(
+                types.DocumentFormattingParams(editor.document, types.FormattingOptions(4, True)),
+            )
+
+    _run(tmp_path / "note.tex", session)
 
 
 def test_formatting_changes_only_the_lines_that_differ(tmp_path: Path) -> None:

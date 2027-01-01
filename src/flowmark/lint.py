@@ -52,6 +52,7 @@ from flowmark.lint_rules import (
     register_builtin_rules,
 )
 from flowmark.pandoc_lint import (
+    PandocLintDocument,
     PandocLintUnavailableError,
     PandocMessage,
     parse_pandoc_for_lint,
@@ -260,8 +261,13 @@ def lint_text(
     options: LintOptions | None = None,
     *,
     source_path: Path | None = None,
+    tex_source: bool = False,
 ) -> list[LintDiagnostic]:
-    """Lint one Markdown document without modifying or normalizing it."""
+    """Lint one document without modifying or normalizing it.
+
+    Of a LaTeX document only the facts that the host gives are checked, such as
+    its cross-references: Pandoc does not read it.
+    """
     if options is None:
         options = LintOptions()
 
@@ -270,7 +276,7 @@ def lint_text(
     validate_rule_settings(registry, settings)
     lines = LineIndex(text)
     try:
-        pandoc = parse_pandoc_for_lint(text)
+        pandoc = PandocLintDocument({"blocks": []}, ()) if tex_source else parse_pandoc_for_lint(text)
         findings = [_pandoc_message_finding(lines, message) for message in pandoc.messages]
         if pandoc.document is not None:
             findings.extend(
@@ -280,6 +286,7 @@ def lint_text(
                         pandoc_document=pandoc.document,
                         source_path=source_path,
                         data=options.context,
+                        tex_source=tex_source,
                     ),
                     registry,
                     settings,

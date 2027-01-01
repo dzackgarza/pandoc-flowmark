@@ -129,8 +129,10 @@ class FlowmarkLanguageServer(LanguageServer):
 
     async def job(self, uri: str) -> DocumentJob:
         """The document as the editor holds it now, with its settings."""
-        text = self.workspace.get_text_document(uri).source
-        return DocumentJob(text, _path_of(uri), await self.settings(uri))
+        document = self.workspace.get_text_document(uri)
+        # The identifiers of the Language Server Protocol for LaTeX and for TeX.
+        tex_source = document.language_id in ("latex", "tex")
+        return DocumentJob(document.source, _path_of(uri), await self.settings(uri), tex_source)
 
     async def run[J, T](self, work: Callable[[J], T], job: J) -> T:
         """Run `work` in a worker process. A cancel of this task ends that process."""

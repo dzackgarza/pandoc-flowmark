@@ -42,6 +42,8 @@ class DocumentJob:
     path: Path | None
     """The file of the document; None for a text that has none, such as `untitled:1`."""
     settings: Mapping[str, object]
+    tex_source: bool = False
+    """Whether the editor opened the document as LaTeX."""
 
     def _config_file(self) -> Path | None:
         return find_config_file(Path.cwd() if self.path is None else self.path.parent)
@@ -106,18 +108,22 @@ def _job() -> Generator[None]:
 @_job()
 def lint_document(job: DocumentJob) -> list[LintDiagnostic]:
     """The diagnostics of `flowmark-lint` for the document."""
-    return lint_text(job.text, job.lint_options(), source_path=job.path)
+    return lint_text(job.text, job.lint_options(), source_path=job.path, tex_source=job.tex_source)
 
 
 @_job()
 def fix_document(job: DocumentJob) -> str:
-    """The document after `flowmark-lint --fix`."""
+    """The document after `flowmark-lint --fix`. No rule that checks LaTeX has a fix."""
+    if job.tex_source:
+        return job.text
     return fix_text(job.text, job.lint_options(), source_path=job.path).text
 
 
 @_job()
 def format_document(job: DocumentJob) -> str:
     """The document after `flowmark`."""
+    if job.tex_source:
+        raise ValueError("Flowmark formats Markdown, and this document is LaTeX")
     return reformat_text(job.text, job.format_options(), "input" if job.path is None else job.path.name)
 
 

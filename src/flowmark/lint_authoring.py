@@ -2280,9 +2280,9 @@ def _div_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     return findings
 
 
-def _reference_remainder(key: str) -> str:
-    """The part of a reference key after its family prefix, without case."""
-    parts = _reference_parts(key)
+def _reference_remainder(key: str, family: str) -> str:
+    """The part of a reference key after its family prefix, without case: all of a key that has no family."""
+    parts = _reference_parts(key) if family else None
     return (parts[2] if parts else key).casefold()
 
 
@@ -2293,7 +2293,7 @@ def _reference_tokens(remainder: str) -> frozenset[str]:
 class _ReferenceIndex:
     """The defined references, by the words and the family of their keys."""
 
-    def __init__(self, resolutions: Mapping[str, object], data: Mapping[str, object]) -> None:
+    def __init__(self, resolutions: Mapping[str, object], data: Mapping[str, object], tex_source: bool) -> None:
         self._keys: list[str] = []
         self._by_word: dict[tuple[str, str], list[int]] = {}
         self._by_remainder: dict[str, list[tuple[int, str]]] = {}
@@ -2304,10 +2304,13 @@ class _ReferenceIndex:
             key = str(raw_key)
             family = _reference_family(key, data)
             if family is None:
-                continue
+                # In Markdown such a key is an ordinary anchor; LaTeX refers to any label.
+                if not tex_source:
+                    continue
+                family = ""
             position = len(self._keys)
             self._keys.append(key)
-            remainder = _reference_remainder(key)
+            remainder = _reference_remainder(key, family)
             self._by_remainder.setdefault(remainder, []).append((position, family))
             for word in _reference_tokens(remainder):
                 self._by_word.setdefault((family, word), []).append(position)
@@ -2316,7 +2319,7 @@ class _ReferenceIndex:
         """The keys of `family` that share a word with `key`, and the keys of other families with the same rest."""
         asked = (key, family)
         if asked not in self._found:
-            remainder = _reference_remainder(key)
+            remainder = _reference_remainder(key, family)
             shared = {position for word in _reference_tokens(remainder) for position in self._by_word.get((family, word), ())}
             self._found[asked] = (
                 [self._keys[position] for position in sorted(shared)],
@@ -2361,7 +2364,7 @@ def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding
 
     occurrences = snapshot.get("occurrences")
     if rule == "reference/missing-workspace-definition" and isinstance(occurrences, Sequence) and not isinstance(occurrences, str):
-        index = _ReferenceIndex(resolutions, data)
+        index = _ReferenceIndex(resolutions, data, context.tex_source)
         for raw in occurrences:
             occurrence = _mapping(raw)
             key = str(occurrence.get("key") or "")
@@ -3016,6 +3019,7 @@ def register_authoring_rules(registry: RuleRegistry) -> None:
                 "Cross-reference to an ID that no document defines.",
                 RuleLevel.ERROR,
                 check=_snapshot_check("reference/missing-workspace-definition"),
+                reads_tex=True,
             ),
             LintRule(
                 "citation/mixed-reference-types",

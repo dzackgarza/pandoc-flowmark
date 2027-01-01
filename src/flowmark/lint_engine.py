@@ -83,6 +83,8 @@ class RuleContext:
     source_path: Path | None
     data: Mapping[str, object] = field(default_factory=_empty_mapping)
     cache: dict[str, object] = field(default_factory=_empty_mapping)
+    tex_source: bool = False
+    """Whether the text is a LaTeX document: `pandoc_document` is empty then."""
 
 
 class RuleCheck(Protocol):
@@ -102,6 +104,8 @@ class LintRule:
     description: str
     default_level: RuleLevel = RuleLevel.WARNING
     check: RuleCheck | None = None
+    reads_tex: bool = False
+    """Whether the rule also checks a LaTeX document: it rests on the facts of the host, not on the Pandoc tree."""
 
 
 class RuleRegistry:
@@ -265,7 +269,7 @@ def run_registered_rules(
 
     findings: list[RuleFinding] = []
     for rule in registry.rules():
-        if rule.check is None:
+        if rule.check is None or (context.tex_source and not rule.reads_tex):
             continue
         setting = settings.get(rule.name)
         level = effective_rule_level(rule, setting, rule.default_level.value)

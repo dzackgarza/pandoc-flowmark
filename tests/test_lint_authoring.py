@@ -735,6 +735,27 @@ def test_an_undefined_key_of_a_tex_command_is_replaced_alone() -> None:
     assert [fix.replacement for fix in found[0].suggestions] == ["thm:main"]
 
 
+def test_a_latex_document_is_checked_against_the_facts_of_the_host_alone() -> None:
+    source = "# % \\ref{main-clam} @thm:x [[no]]\n$\\undefined\n"
+    start = source.index("main-clam")
+    context: dict[str, object] = {
+        "references": {
+            "reference_families": ["thm"],
+            "resolutions": {"main-claim": {"status": "resolved"}, "main-clam": {"status": "missing"}},
+            "snapshot": {
+                "definitions": [],
+                "occurrences": [
+                    {"key": "main-clam", "family": "", "wrapper": {"before": "", "after": ""}, "range": {"from": start, "to": start + len("main-clam")}},
+                ],
+            },
+        }
+    }
+    found = lint_text(source, options(context), tex_source=True)
+    assert [(item.rule, item.column - 1) for item in found] == [("reference/missing-workspace-definition", start)]
+    assert found[0].message == "Undefined reference `main-clam`. Did you mean `main-claim`?"
+    assert [fix.replacement for fix in found[0].suggestions] == ["main-claim"]
+
+
 def test_a_block_id_without_a_prefix_is_an_ordinary_anchor() -> None:
     source = "::: {.theorem #main-result}\nBody.\n:::\n\n::: {.theorem #thm:main}\nBody.\n:::\n"
     diagnostics = lint_text(source, options({"references": THEOREM_REFERENCES}))

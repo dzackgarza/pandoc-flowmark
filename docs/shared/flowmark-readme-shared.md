@@ -533,6 +533,9 @@ The annotated text lets a grammar checker read the prose of a document.
 Each piece of mathematics and raw TeX is markup that reads as the letter `X` with the punctuation that ends it, so a sentence goes on across a display.
 LanguageTool answers with places in the document itself.
 
+A document that the editor opens with the language identifier `latex` or `tex` is not read as Markdown.
+Its diagnostics are those of the rules that rest on the facts of the editor alone: `reference/missing-workspace-definition` reports the references in the snapshot whose resolution is `missing`.
+
 The settings have the keys of a config file and override the config file of the document, one rule and one context table at a time.
 The server asks for them before each answer with `workspace/configuration`, section `flowmark`, and the document as `scopeUri`.
 So an editor can give each document its own lint context, for example the references of its workspace:
