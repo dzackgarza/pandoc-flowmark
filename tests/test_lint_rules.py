@@ -716,6 +716,12 @@ def test_tex_in_a_div_title_is_not_prose() -> None:
     assert "math/outside-math-mode" not in rule_ids(source)
 
 
+def test_a_tex_command_with_options_is_not_prose() -> None:
+    """Pandoc reads `\\hyperref[key]{text}` as raw TeX, like `\\cref{key}`."""
+    source = "See \\hyperref[thm:x_1]{the theorem} and \\cite[p. 2]{knuth}, then x_0.\n"
+    assert _findings(source, "math/outside-math-mode") == ["_0"]
+
+
 def test_footnote_labels_are_not_prose() -> None:
     """
     `[^label]` is Pandoc's footnote syntax: the marker of a reference and the
@@ -835,8 +841,8 @@ def test_math_notation_rules_are_quiet_on_prose_code_math_and_urls() -> None:
     assert "math/unicode-symbol" not in rules
 
 
-def rule_lines(source: str, rule: str) -> list[int]:
-    return [diagnostic.line for diagnostic in lint_text(source) if diagnostic.rule == rule and diagnostic.severity == "error"]
+def rule_lines(source: str, rule: str, severity: str = "error") -> list[int]:
+    return [diagnostic.line for diagnostic in lint_text(source) if diagnostic.rule == rule and diagnostic.severity == severity]
 
 
 def test_yaml_keys_after_the_front_matter_are_errors() -> None:
@@ -869,14 +875,14 @@ def test_prose_and_literal_yaml_are_not_yaml_in_body(source: str) -> None:
     assert rule_lines(source, "structure/yaml-in-body") == []
 
 
-def test_file_paths_in_inline_code_are_errors() -> None:
+def test_file_paths_in_inline_code_are_reported() -> None:
     source = (
         "Provenance: `/home/user/notebooks/Coble Lattice Invariants.ipynb` and\n"
         "`.../sage-scripts/init.sage`.\n\n"
         "`content_pandoc/sections/Open_Problems/Open_Problems.md` records it.\n\n"
         "See `~/notes/x.md`, `../draft.tex` and `README.md`.\n"
     )
-    assert rule_lines(source, "link/file-path") == [1, 2, 4, 6, 6, 6]
+    assert rule_lines(source, "link/file-path", "warning") == [1, 2, 4, 6, 6, 6]
 
 
 @pytest.mark.parametrize(
@@ -890,7 +896,7 @@ def test_file_paths_in_inline_code_are_errors() -> None:
     ],
 )
 def test_code_that_is_not_a_file_path_passes(source: str) -> None:
-    assert rule_lines(source, "link/file-path") == []
+    assert rule_lines(source, "link/file-path", "warning") == []
 
 
 def test_table_rows_wider_than_the_header_are_errors() -> None:
@@ -991,3 +997,15 @@ def test_reference_format_ignores_carriage_returns_with_exact_span(identifier: s
     source = f"See {identifier}.\n"
     (finding,) = [d for d in lint_text(source) if d.rule == "link/reference-format"]
     assert (finding.line, finding.column, finding.end_line, finding.end_column) == (1, 5, 1, source.index(".") + 1)
+
+
+def test_missing_link_target_is_reported_at_the_link_and_not_at_equal_text_before_it() -> None:
+    text = "First come the notes and (notes.md), only as words.\n\nSee [the notes](notes.md).\n"
+    found = [item for item in lint_text(text, source_path=Path("/nowhere/page.md")) if item.rule == "link/missing-local-target"]
+    assert [(item.line, item.column) for item in found] == [(3, 6)]
+
+
+def test_repeated_blocks_each_keep_their_own_finding() -> None:
+    text = "\n\n".join(["See [the notes](notes.md)."] * 3) + "\n"
+    found = [item for item in lint_text(text, source_path=Path("/nowhere/page.md")) if item.rule == "link/missing-local-target"]
+    assert [item.line for item in found] == [1, 3, 5]

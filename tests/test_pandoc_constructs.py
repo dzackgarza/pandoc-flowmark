@@ -336,6 +336,19 @@ def test_a_header_wider_than_its_delimiter_row_is_refused() -> None:
         reformat_text(source)
 
 
+def test_a_row_shorter_than_its_table_keeps_its_cells() -> None:
+    """Pandoc fills the row with empty cells, which have no place in the source."""
+    source = "| a | b | c | d |\n|---|---|---|---|\n| x |\n| y | z |\n"
+
+    result = reformat_text(source)
+
+    assert result.splitlines()[0] == "| a | b | c | d |"
+    assert [row.replace("|", " ").split() for row in result.splitlines()[2:]] == [
+        ["x"],
+        ["y", "z"],
+    ]
+
+
 def test_a_bar_inside_code_or_math_is_cell_content() -> None:
     """
     Pandoc's pipe table reader does not end a cell at a `|` inside a code span or

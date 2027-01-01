@@ -973,17 +973,18 @@ def _json_tag(value: PandocJson) -> str:
 
 def _cell_ranges(row: PandocJson, lines: list[str]) -> list[tuple[int, int]]:
     """
-    The 0-based offsets in its line of the raw text of each cell of `row`.
+    The 0-based offsets in its line of the raw text of each authored cell of `row`.
 
     pandoc-flowmark gives each pipe table cell the `data-pos` range of its raw text
-    between the pipes, in Pandoc's tab-expanded columns.
+    between the pipes, in Pandoc's tab-expanded columns. A cell with which Pandoc
+    fills a row that is shorter than its table has no text and no `data-pos`.
     """
     ranges: list[tuple[int, int]] = []
     for cell in _json_list(_json_list(row)[1]):
         attributes = _json_list(_json_list(_json_list(cell)[0])[2])
-        raw = next(cast(str, pair[1]) for pair in map(_json_list, attributes) if pair[0] == "data-pos")
-        start, end = (character_point(SourcePoint(*map(int, point.split(":"))), lines) for point in raw.split("-"))
-        ranges.append((start.column - 1, end.column - 1))
+        for raw in (cast(str, pair[1]) for pair in map(_json_list, attributes) if pair[0] == "data-pos"):
+            start, end = (character_point(SourcePoint(*map(int, point.split(":"))), lines) for point in raw.split("-"))
+            ranges.append((start.column - 1, end.column - 1))
     return ranges
 
 

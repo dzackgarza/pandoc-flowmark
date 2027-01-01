@@ -123,8 +123,11 @@ just install-pandoc-flowmark
 
 `FLOWMARK_PANDOC` names another executable, for example a local build of the fork.
 
-Each Markdown reader invocation has a 10-second wall-clock deadline and a 512 MiB
-GHC heap limit (`+RTS -M512M -RTS`, not a total process RSS limit). A timeout
+Each Markdown reader invocation has a wall-clock deadline and a GHC heap limit
+(`+RTS -M…M -RTS`, not a total process RSS limit). Both have a fixed part, 10 seconds
+and 512 MiB, and a part in proportion to the length of the text: Pandoc reads ordinary
+Markdown in linear time and memory, so a book needs more than a page, while a short
+text that needs as much as a book is one of the pathological inputs below. A timeout
 terminates and reaps the native reader. The reader stays in Flowmark's process group
 so editor cancellation of that group also reaches Pandoc. Linting reports
 `pandoc/parse-error` for resource exhaustion rather than returning a partial AST
@@ -136,6 +139,39 @@ The underlying Markdown-parser pathology is already tracked upstream in
 [#11687](https://github.com/jgm/pandoc/issues/11687). A synthetic single paragraph
 `"[a*b] " * 48` reproduces the bracket/emphasis interaction without the original
 SageMath document. Use the real reader with a deadline when investigating it.
+
+## Linting a Long Document
+
+A lint takes time in proportion to the length of the text. A rule therefore does not
+search the text for each node, count lines from its start for each finding, or compare
+each finding with each region. These are there for it:
+
+- `placed_nodes` (`lint_rules.py`) gives the nodes of the lint reading with their source
+  ranges, so a search for a delimiter stays inside the node.
+- `LineIndex`, `SpanIndex` and `BoundaryIndex` (`source_index.py`) answer which line an
+  offset is on, whether a region holds it, and which delimiters surround it, by a
+  search in a sorted list. rust-analyzer's `LineIndex` is the model.
+- The macro rules find the macros that can occur in a formula by its trigrams, as Google
+  Code Search finds the files that can match a regular expression.
+
+## The Language Server
+
+`src/flowmark/language_server.py` holds the protocol side of `flowmark-server`, on
+[pygls](https://pygls.readthedocs.io/), and `src/flowmark/server_jobs.py` the work on one
+document, which runs in worker processes that stay alive. The checks are Python code
+that would hold up every other message of a single process, so the work is in processes,
+as in Black's `blackd`. Ruff's server uses threads for it, which Rust allows.
+
+[Pebble](https://pebble.readthedocs.io/) provides the process pool, because it can end
+one running job and replace its worker. The pool of the standard library cannot.
+A worker leads its own process group, so the end of a job reaches its Pandoc process.
+
+Each reading still starts one Pandoc process. `pandoc server` would keep one process for
+all readings, but it has no request to stop a conversion, only a time limit for all of
+them, and its heap limit would count for all conversions together: one document that
+exhausts it would end the readings of the others. A worker keeps its last readings
+instead (`reading_cache.py`, limited by the length of the texts), so a text whose context alone changed
+needs no Pandoc process at all.
 
 ## The Note Corpus
 

@@ -990,6 +990,7 @@
         "sourcePaths": "src/flowmark/lint_authoring.py",
         "entrypoints": [
           "_snapshot_rule_findings",
+          "_class_family_mismatch",
           "_citation_findings",
           "_wikilink_findings",
           "_tikz_compile_errors"

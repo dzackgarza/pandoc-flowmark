@@ -11,7 +11,7 @@ pandoc-flowmark is a formatter and linter for
 [Pandoc Markdown](https://pandoc.org/MANUAL.html#pandocs-markdown). It reads every
 document with one Pandoc reader, edits only the source ranges that the reader reports,
 and refuses to write a result whose Pandoc parse means something different.
-It installs the `flowmark` and `flowmark-lint` commands and the `flowmark` Python package.
+It installs the `flowmark`, `flowmark-lint` and `flowmark-server` commands and the `flowmark` Python package.
 
 It started as a fork of [jlevy/flowmark](https://github.com/jlevy/flowmark), a
 CommonMark-based formatter.

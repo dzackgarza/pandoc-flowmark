@@ -6,6 +6,11 @@ CSL JSON, ``.yaml`` is CSL YAML and ``.ris`` is RIS. Converting a file to CSL
 JSON with the same reader gives exactly the keys an export of the document can
 resolve.
 
+A key can also be an authored form of another key. The catalog of the Pandoc
+configuration, ``~/.pandoc/filters/citation-forms.json``, owns these forms, and
+the citation filter of the same directory applies them to an export:
+``@stacks-04WM`` cites the work ``The25`` with a link to tag 04WM.
+
 Reading a large bibliography takes Pandoc seconds, so the keys of each file are
 cached on disk and re-read only when the file's size or modification time
 changes.
@@ -15,11 +20,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import cast
 
 from platformdirs import user_cache_path
+from strif import atomic_output_file
 
 from flowmark.lint_dependencies import record_path
 from flowmark.pandoc_reader import pandoc_executable
@@ -48,8 +55,22 @@ def bibliography_keys(path: Path) -> frozenset[str]:
 
     keys = _read_keys(resolved)
     _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    _ = cache_file.write_text(json.dumps({"mtime_ns": stat.st_mtime_ns, "size": stat.st_size, "keys": sorted(keys)}))
+    # Another worker can read the cache now: it finds the earlier file or the whole new one.
+    with atomic_output_file(cache_file) as partial:
+        _ = partial.write_text(json.dumps({"mtime_ns": stat.st_mtime_ns, "size": stat.st_size, "keys": sorted(keys)}))
     return keys
+
+
+def cited_key(authored: str) -> str:
+    """Return the bibliography key that the authored citation key ``authored`` cites."""
+
+    catalog = record_path(Path.home() / ".pandoc" / "filters" / "citation-forms.json")
+    if not catalog.is_file():
+        return authored
+    for form in cast(list[dict[str, str]], json.loads(catalog.read_text())):
+        if re.search(form["pattern"], authored):
+            return form["key"]
+    return authored
 
 
 def _read_keys(path: Path) -> frozenset[str]:
@@ -69,4 +90,4 @@ def _read_keys(path: Path) -> frozenset[str]:
     return frozenset(str(entry["id"]) for entry in entries)
 
 
-__all__ = ("PANDOC_BIBLIOGRAPHY_READERS", "bibliography_keys")
+__all__ = ("PANDOC_BIBLIOGRAPHY_READERS", "bibliography_keys", "cited_key")

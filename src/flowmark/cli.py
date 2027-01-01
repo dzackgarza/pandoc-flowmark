@@ -36,11 +36,8 @@ from flowmark.config import ConfigError, find_config_file, load_config
 from flowmark.formats.options import (
     FormatOptions,
     ListSpacing,
-    Pass,
     Plain,
-    Semantic,
-    Width,
-    WrapMode,
+    markdown_options,
 )
 from flowmark.linewrapping.line_wrappers import DEFAULT_MIN_LINE_LEN
 from flowmark.linewrapping.text_filling import DEFAULT_WRAP_WIDTH
@@ -96,34 +93,17 @@ class Options:
     docs: bool
 
     @property
-    def line_width(self) -> int:
-        """
-        The width to wrap to: `--width` if given, else none (0) for semantic line
-        breaks, which apply to Markdown only, else the column width.
-        """
-        if self.width is not None:
-            return self.width
-        return 0 if self.semantic and not self.plaintext else DEFAULT_WRAP_WIDTH
-
-    @property
     def format_options(self) -> FormatOptions:
         """The formatting the flags select."""
-        passes = {
-            Pass.cleanups: self.cleanups,
-            Pass.smartquotes: self.smartquotes,
-            Pass.ellipses: self.ellipses,
-        }
-        wrap: WrapMode
         if self.plaintext:
-            wrap = Plain(self.line_width)
-        elif self.semantic:
-            wrap = Semantic(self.line_width)
-        else:
-            wrap = Width(self.line_width)
-        return FormatOptions(
-            wrap,
-            frozenset(name for name, enabled in passes.items() if enabled),
-            self.list_spacing,
+            return FormatOptions(Plain(DEFAULT_WRAP_WIDTH if self.width is None else self.width))
+        return markdown_options(
+            semantic=self.semantic,
+            width=self.width,
+            cleanups=self.cleanups,
+            smartquotes=self.smartquotes,
+            ellipses=self.ellipses,
+            list_spacing=self.list_spacing,
         )
 
     @property
@@ -161,8 +141,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--output",
         type=str,
         default="-",
-        help="Output file (use '-' for stdout, the default). Only one input file may be "
-        "given; not with --inplace or --auto",
+        help="Output file (use '-' for stdout, the default). Only one input file may be given; not with --inplace or --auto",
     )
     parser.add_argument(
         "-w",

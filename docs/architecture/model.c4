@@ -305,7 +305,7 @@ model {
         technology "RuleContext references/wikilinks/compiler data"
         metadata {
           sourcePaths ["src/flowmark/lint_authoring.py"]
-          entrypoints ["_snapshot_rule_findings", "_citation_findings", "_wikilink_findings", "_tikz_compile_errors"]
+          entrypoints ["_snapshot_rule_findings", "_class_family_mismatch", "_citation_findings", "_wikilink_findings", "_tikz_compile_errors"]
           ownership "Repository-maintained implementation in inspected tree"
         }
         link https://github.com/dzackgarza/pandoc-flowmark/blob/3543acc8d00f94a51d049e862bb3d96dc69bb7cc/src/flowmark/lint_authoring.py "src/flowmark/lint_authoring.py"

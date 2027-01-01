@@ -9,13 +9,14 @@ resolutions, bibliography keys, compiler output) arrives as plain JSON through
 
 from __future__ import annotations
 
+import functools
 import glob
 import json
 import os
 import re
-import runpy
 from bisect import bisect_left
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, cast
@@ -24,7 +25,7 @@ from rapidfuzz import process
 from rapidfuzz.distance import OSA
 
 import flowmark.lint_rules as core
-from flowmark.bibliography import bibliography_keys
+from flowmark.bibliography import bibliography_keys, cited_key
 from flowmark.lint_dependencies import record_glob, record_path, record_tree
 from flowmark.lint_engine import (
     LintRule,
@@ -186,7 +187,7 @@ _DEF_DEFINITION = re.compile(r"\\(?:def|gdef|edef|xdef)\s*\\(?P<name>[A-Za-z@]+)
 _PAIRED_DELIMITER_DEFINITION = re.compile(r"\\DeclarePairedDelimiter(?:X|XPP)?\*?\s*(?:\{\s*)?" + r"\\(?P<name>[A-Za-z@]+)\s*\}?\s*")
 _TRAILING_ARGUMENT = re.compile(r"#(?P<number>[1-9])$")
 _LEADING_ARGUMENT = re.compile(r"^#(?P<number>[1-9])")
-_IGNORED_MATCH_CONTROL_WORDS = frozenset({"left", "right", "quad", "qquad"})
+_IGNORED_MATCH_CONTROL_WORDS = frozenset({"left", "right"})
 _IGNORED_MATCH_CONTROL_SYMBOLS = frozenset({",", "!", ";", ":", " "})
 _PACKAGE_DECLARATION = re.compile(r"\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?P<names>[^{}]+)\}")
 _DOCUMENT_CLASS_DECLARATION = re.compile(r"\\documentclass\s*(?:\[[^\]]*\]\s*)?\{(?P<name>[^{}]+)\}")
@@ -316,13 +317,50 @@ class _MacroMatcher:
     both sides. Otherwise ``edge`` matches the fixed text of a body whose only
     argument sits at one end, which normalization cannot delimit, and
     ``argument_at_start`` says whether the argument precedes that text or
-    follows it. At most one of the two is set.
+    follows it. At most one of the two is set. ``fixed`` holds the fixed texts
+    of the body: a math region without one of them holds no occurrence.
     """
 
     definition: _MacroDefinition
     pattern: re.Pattern[str] | None
     edge: re.Pattern[str] | None
     argument_at_start: bool
+    fixed: tuple[str, ...]
+
+
+_GRAM_LENGTH = 3
+
+
+def _grams(text: str) -> frozenset[str]:
+    """Every run of `_GRAM_LENGTH` characters in `text`; a shorter text is its own gram."""
+    return frozenset(text[index : index + _GRAM_LENGTH] for index in range(max(1, len(text) - _GRAM_LENGTH + 1)))
+
+
+class _MacroMatcherIndex:
+    """The macros whose body can occur in a text, found from the text itself.
+
+    A trigram index, as in Google Code Search (Cox, "Regular Expression Matching
+    with a Trigram Index"): each matcher stands under one gram of its longest fixed
+    text, the one that the fewest matchers share, and a text asks only for the grams
+    that it holds. So a math region costs its own length and the macros that it can
+    contain, not the size of the author's macro collection.
+    """
+
+    def __init__(self, matchers: Iterable[_MacroMatcher]) -> None:
+        self._matchers: tuple[_MacroMatcher, ...] = tuple(matcher for matcher in matchers if matcher.fixed)
+        choices = [_grams(max(matcher.fixed, key=len)) for matcher in self._matchers]
+        shared = Counter(gram for grams in choices for gram in grams)
+        self._by_gram: dict[str, list[int]] = {}
+        for position, grams in enumerate(choices):
+            gram = min(grams, key=lambda item: (-len(item), shared[item], item))
+            self._by_gram.setdefault(gram, []).append(position)
+        self._lengths: tuple[int, ...] = tuple(sorted({len(gram) for gram in self._by_gram}))
+
+    def candidates(self, text: str) -> list[_MacroMatcher]:
+        """The matchers whose fixed texts all occur in `text`, in the order they were given."""
+        held = {text[index : index + length] for length in self._lengths for index in range(len(text) - length + 1)}
+        named = [self._matchers[position] for position in sorted(position for gram in held for position in self._by_gram.get(gram, ()))]
+        return [matcher for matcher in named if all(part in text for part in matcher.fixed)]
 
 
 def _section(context: RuleContext, name: str) -> Mapping[str, object]:
@@ -370,15 +408,9 @@ def _package_names_from_tex(source: str) -> tuple[set[str], set[str]]:
 
 
 def _raw_tex_fragments(context: RuleContext) -> Iterable[str]:
-    for node in walk_pandoc(context.pandoc_document):
-        if node.get("t") not in {"RawInline", "RawBlock"}:
-            continue
-        content = node.get("c")
-        if not isinstance(content, list) or len(content) != 2:
-            continue
-        format_name, source = content
-        if format_name in {"tex", "latex"} and isinstance(source, str):
-            yield source
+    for placed in core.placed_nodes(context):
+        if placed.node.get("t") in {"RawInline", "RawBlock"}:
+            yield str(cast(list[PandocJson], placed.node["c"])[1])
 
 
 _HEADER_INCLUDES_KEY = re.compile(r"^header-includes[ \t]*:", re.MULTILINE)
@@ -526,6 +558,10 @@ class TexContextVocabulary:
 
     index: Path
     packages: tuple[str, ...]
+
+    def to_json(self) -> dict[str, object]:
+        """The stable JSON representation that editors read."""
+        return {"version": 1, "index": str(self.index), "packages": list(self.packages)}
 
 
 def tex_context_vocabulary(
@@ -1373,22 +1409,29 @@ def _leading_argument_prefix(definition: _MacroDefinition) -> re.Pattern[str] | 
     return re.compile(re.escape(fixed))
 
 
-def _macro_matchers(
-    definitions: Iterable[_MacroDefinition],
-) -> tuple[_MacroMatcher, ...]:
+def _fixed_texts(definition: _MacroDefinition) -> tuple[str, ...]:
+    normalized = _normalize_tex_for_macro_match(definition.replacement).text
+    return tuple(part for part in re.split(r"#[1-9]", normalized) if part)
+
+
+@functools.lru_cache(maxsize=4)
+def _macro_matchers(definitions: tuple[_MacroDefinition, ...]) -> _MacroMatcherIndex:
+    """The matchers of one macro collection, built once for all documents that use it."""
     matchers: list[_MacroMatcher] = []
     for definition in definitions:
+        fixed = _fixed_texts(definition)
         pattern = _macro_pattern(definition)
         if pattern is not None:
-            matchers.append(_MacroMatcher(definition, pattern, None, False))
+            matchers.append(_MacroMatcher(definition, pattern, None, False, fixed))
             continue
         trailing = _trailing_argument_prefix(definition)
         if trailing is not None:
-            matchers.append(_MacroMatcher(definition, None, trailing, False))
+            matchers.append(_MacroMatcher(definition, None, trailing, False, fixed))
             continue
         leading = _leading_argument_prefix(definition)
-        matchers.append(_MacroMatcher(definition, None, leading, leading is not None))
-    return tuple(matchers)
+        if leading is not None:
+            matchers.append(_MacroMatcher(definition, None, leading, True, fixed))
+    return _MacroMatcherIndex(matchers)
 
 
 def _macro_proposals(
@@ -1498,6 +1541,7 @@ def _unknown_tex_commands(
     package_commands, _active_packages = _texstudio_vocabulary(context, _tex(context))
     user_commands = known - package_commands
     aliases = _macro_aliases(context)
+    similar_commands: dict[str, list[str]] = {}
 
     findings: list[RuleFinding] = []
     seen: set[int] = set()
@@ -1532,7 +1576,9 @@ def _unknown_tex_commands(
                     "providers": providers,
                 }
             else:
-                similar = _similar_names(command, known, user_commands)
+                if command not in similar_commands:
+                    similar_commands[command] = _similar_names(command, known, user_commands)
+                similar = similar_commands[command]
                 message = f"Undefined control sequence `{command}`: no loaded package, macro " + "file, or definition in this document provides it." + _did_you_mean(similar)
                 suggestions = tuple(Suggestion(f"Use `{name}`", name) for name in similar)
                 data = {"command": command, "kind": "unknown"}
@@ -1677,10 +1723,18 @@ def _notation_consistency(
     return findings
 
 
-def _user_macro_candidates(
-    context: RuleContext,
-    _options: Mapping[str, object],
-) -> Iterable[RuleFinding]:
+def _contained_spans(spans: Iterable[tuple[int, int]]) -> set[tuple[int, int]]:
+    """The spans that lie inside another one, found in one pass from the outermost inwards."""
+    contained: set[tuple[int, int]] = set()
+    reached = -1
+    for start, end in sorted(spans, key=lambda span: (span[0], -span[1])):
+        if end <= reached:
+            contained.add((start, end))
+        reached = max(reached, end)
+    return contained
+
+
+def _user_macro_candidates(context: RuleContext, _options: Mapping[str, object]) -> Iterable[RuleFinding]:
     """Per matched source span: macro name -> (definition, concrete invocation).
     The invocation is None when an argument cannot be recovered from the match.
 
@@ -1696,17 +1750,15 @@ def _user_macro_candidates(
         if not normalized.text:
             continue
         control_word_interiors = frozenset(offset for command in _CONTROL_WORD.finditer(source) for offset in range(command.start() + 1, command.end()))
-        for matcher in matchers:
+        for matcher in matchers.candidates(normalized.text):
             for source_from, source_to, invocation in _macro_proposals(matcher, source, normalized, control_word_interiors):
                 span_candidates.setdefault((start + source_from, start + source_to), {})[matcher.definition.name] = (matcher.definition, invocation)
 
     findings: list[RuleFinding] = []
-    spans = sorted(span_candidates)
-    for authored_from, authored_to in spans:
+    contained = _contained_spans(span_candidates)
+    for authored_from, authored_to in sorted(span_candidates):
         candidates_by_name = span_candidates[(authored_from, authored_to)]
-        if all(definition.argument_count == 0 for definition, _invocation in candidates_by_name.values()) and any(
-            outer_from <= authored_from and authored_to <= outer_to and (outer_from, outer_to) != (authored_from, authored_to) for outer_from, outer_to in spans
-        ):
+        if (authored_from, authored_to) in contained and all(definition.argument_count == 0 for definition, _invocation in candidates_by_name.values()):
             continue
         names = sorted(candidates_by_name)
         replacements = [f"`{candidates_by_name[name][1] or _macro_invocation(candidates_by_name[name][0])}`" for name in names]
@@ -1945,24 +1997,14 @@ def _raw_tex_regions(context: RuleContext) -> list[tuple[int, int]]:
     if isinstance(cached, list):
         return cast(list[tuple[int, int]], cached)
     regions: list[tuple[int, int]] = []
-    cursor = 0
-    for node in walk_pandoc(context.pandoc_document):
-        if node.get("t") not in {"RawInline", "RawBlock"}:
+    for placed in core.placed_nodes(context):
+        if placed.node.get("t") not in {"RawInline", "RawBlock"}:
             continue
-        content = node.get("c")
-        if not isinstance(content, list) or len(content) != 2:
-            continue
-        fmt, raw = content
-        format_name = fmt.get("c") if isinstance(fmt, dict) else fmt
-        if format_name not in {"tex", "latex"} or not isinstance(raw, str) or not raw:
-            continue
-        found = context.text.find(raw, cursor)
-        if found < 0:
-            found = context.text.find(raw)
-        if found < 0:
-            continue
-        regions.append((found, found + len(raw)))
-        cursor = found + len(raw)
+        raw = cast(list[PandocJson], placed.node["c"])[1]
+        assert isinstance(raw, str), "Pandoc writes raw TeX as text"
+        found = context.text.find(raw, placed.start, placed.end) if raw else -1
+        if found >= 0:
+            regions.append((found, found + len(raw)))
     context.cache["authoring/raw-tex-regions"] = regions
     return regions
 
@@ -2107,20 +2149,7 @@ def _tex_missing_resource(
 
 
 def _reference_data(context: RuleContext) -> Mapping[str, object]:
-    cached = context.cache.get("authoring/references")
-    if cached is not None:
-        return _mapping(cached)
-    data = dict(_references(context))
-    root = Path.home() / ".pandoc/filters"
-    owner = record_path(root / "authoring.py")
-    if owner.is_file():
-        record_path(root / "authoring.json")
-        record_path(root / "citation-forms.json")
-        language = runpy.run_path(str(owner))
-        data.update(language["vocabulary"]())
-        context.cache["authoring/language"] = language
-    context.cache["authoring/references"] = data
-    return data
+    return _references(context)
 
 
 def _reference_parts(key: str) -> tuple[str, str, str] | None:
@@ -2132,7 +2161,30 @@ def _reference_parts(key: str) -> tuple[str, str, str] | None:
     return key[:index], key[index], key[index + 1 :]
 
 
+class _SemanticTerm(NamedTuple):
+    """A key such as `term:def:cells/morphism`: a term that a block declares."""
+
+    owner: str
+    selector: str
+
+
+def _semantic_term(key: str, data: Mapping[str, object]) -> _SemanticTerm | None:
+    prefix = data.get("term_prefix")
+    if not isinstance(prefix, str) or not prefix or not key.startswith(prefix):
+        return None
+    owner, _slash, selector = key.removeprefix(prefix).partition("/")
+    return _SemanticTerm(owner, selector) if owner else None
+
+
 def _reference_family(key: str, data: Mapping[str, object]) -> str | None:
+    """The family of a cross-reference, or None for the key of a bibliography.
+
+    A term has the family of the block that declares it. With an unknown one it
+    is still no work of a bibliography.
+    """
+    term = _semantic_term(key, data)
+    if term is not None:
+        return _reference_family(term.owner, data) or str(data["term_prefix"])
     parts = _reference_parts(key)
     if parts is None:
         return None
@@ -2160,8 +2212,8 @@ def _div_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     proof = set(_strings(data.get("proof_div_classes")))
     theorem_families = set(_strings(data.get("theorem_families")))
     findings: list[RuleFinding] = []
-    cursor = 0
-    for node in walk_pandoc(context.pandoc_document):
+    for placed in core.placed_nodes(context):
+        node = placed.node
         if node.get("t") != "Div":
             continue
         content = node.get("c")
@@ -2174,17 +2226,8 @@ def _div_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
         classes = [item.casefold() for item in authored_classes]
         refs = [item for item in classes if item in referenceable]
         proofs = [item for item in classes if item in proof]
-        needles = tuple(
-            item
-            for item in (
-                f"#{identifier}" if identifier else "",
-                *(f".{class_name}" for class_name in authored_classes),
-            )
-            if item
-        )
-        start, end = core.locate_after(context.text, needles or (":::",), cursor)
-        if end > start:
-            cursor = end
+        needles = tuple(item for item in (f"#{identifier}" if identifier else "", *(f".{class_name}" for class_name in authored_classes)) if item)
+        start, end = placed.locate(context.text, needles or (":::",))
         if rule == "reference/multiple-theorem-classes" and len(refs) > 1:
             findings.append(
                 RuleFinding(
@@ -2237,6 +2280,54 @@ def _div_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     return findings
 
 
+def _reference_remainder(key: str, family: str) -> str:
+    """The part of a reference key after its family prefix, without case: all of a key that has no family."""
+    parts = _reference_parts(key) if family else None
+    return (parts[2] if parts else key).casefold()
+
+
+def _reference_tokens(remainder: str) -> frozenset[str]:
+    return frozenset(re.split(r"[:_-]+", remainder))
+
+
+class _ReferenceIndex:
+    """The defined references, by the words and the family of their keys."""
+
+    def __init__(self, resolutions: Mapping[str, object], data: Mapping[str, object], tex_source: bool) -> None:
+        self._keys: list[str] = []
+        self._by_word: dict[tuple[str, str], list[int]] = {}
+        self._by_remainder: dict[str, list[tuple[int, str]]] = {}
+        self._found: dict[tuple[str, str], tuple[list[str], list[str]]] = {}
+        for raw_key, resolution in resolutions.items():
+            if _mapping(resolution).get("status") == "missing":
+                continue
+            key = str(raw_key)
+            family = _reference_family(key, data)
+            if family is None:
+                # In Markdown such a key is an ordinary anchor; LaTeX refers to any label.
+                if not tex_source:
+                    continue
+                family = ""
+            position = len(self._keys)
+            self._keys.append(key)
+            remainder = _reference_remainder(key, family)
+            self._by_remainder.setdefault(remainder, []).append((position, family))
+            for word in _reference_tokens(remainder):
+                self._by_word.setdefault((family, word), []).append(position)
+
+    def candidates(self, key: str, family: str) -> tuple[list[str], list[str]]:
+        """The keys of `family` that share a word with `key`, and the keys of other families with the same rest."""
+        asked = (key, family)
+        if asked not in self._found:
+            remainder = _reference_remainder(key, family)
+            shared = {position for word in _reference_tokens(remainder) for position in self._by_word.get((family, word), ())}
+            self._found[asked] = (
+                [self._keys[position] for position in sorted(shared)],
+                [self._keys[position] for position, other in self._by_remainder.get(remainder, ()) if other != family],
+            )
+        return self._found[asked]
+
+
 def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     """A same-stem key under another prefix is the likeliest intent; then
     the same-prefix keys closest to this one.
@@ -2244,8 +2335,6 @@ def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding
     data = _reference_data(context)
     snapshot = _mapping(data.get("snapshot"))
     resolutions = _mapping(data.get("resolutions"))
-    class_to_prefix = {str(key).casefold(): str(value) for key, value in _mapping(data.get("theorem_class_to_prefix")).items()}
-    referenceable = set(_strings(data.get("referenceable_div_classes")))
     findings: list[RuleFinding] = []
 
     definitions = snapshot.get("definitions")
@@ -2272,63 +2361,32 @@ def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding
                         data={"key": key, "definition_paths": tuple(sites)},
                     )
                 )
-            if rule == "reference/class-family-mismatch" and definition.get("sourceKind") == "theorem-div":
-                classes = [item.casefold() for item in _strings(definition.get("classes")) if item.casefold() in referenceable]
-                authored = classes[0] if classes else None
-                expected = class_to_prefix.get(authored or "")
-                actual = str(definition.get("family") or "")
-                if authored and expected and actual != expected:
-                    parts = _reference_parts(key)
-                    separator = ":" if parts is None else parts[1]
-                    remainder = key if parts is None else parts[2]
-                    corrected = f"#{expected}{separator}{remainder}"
-                    findings.append(
-                        RuleFinding(
-                            rule,
-                            "error",
-                            f"A `.{authored}` div takes a `{expected}{separator}` ID, but " + f"this one is `#{key}`. Change the ID to `{corrected}` or " + "change the class.",
-                            start,
-                            end,
-                            suggestions=(Suggestion(f"Use `{corrected}`", corrected),),
-                        )
-                    )
 
     occurrences = snapshot.get("occurrences")
     if rule == "reference/missing-workspace-definition" and isinstance(occurrences, Sequence) and not isinstance(occurrences, str):
+        index = _ReferenceIndex(resolutions, data, context.tex_source)
         for raw in occurrences:
             occurrence = _mapping(raw)
             key = str(occurrence.get("key") or "")
             resolution = _mapping(resolutions.get(key))
             if resolution.get("status") != "missing":
                 continue
-            family = str(occurrence.get("family") or "")
-            parts = _reference_parts(key)
-            remainder = (parts[2] if parts else key).casefold()
-            candidates: list[str] = []
-            cross_family: list[str] = []
-            tokens = set(re.split(r"[:_-]+", remainder))
-            for candidate_key, raw_resolution in resolutions.items():
-                candidate = str(candidate_key)
-                candidate_resolution = _mapping(raw_resolution)
-                if candidate == key or candidate_resolution.get("status") == "missing":
-                    continue
-                candidate_family = _reference_family(candidate, data)
-                candidate_parts = _reference_parts(candidate)
-                candidate_remainder = (candidate_parts[2] if candidate_parts else candidate).casefold()
-                if candidate_family == family and any(token in tokens for token in re.split(r"[:_-]+", candidate_remainder)):
-                    candidates.append(candidate)
-                elif candidate_family and candidate_family != family and candidate_remainder == remainder:
-                    cross_family.append(candidate)
+            candidates, cross_family = index.candidates(key, str(occurrence.get("family") or ""))
             likely = sorted(cross_family) or [str(choice) for choice, _distance, _index in process.extract(key, candidates, scorer=OSA.distance, limit=3)]
             start, end = _range(occurrence.get("range"))
+            # The text around the key in the source, as in `@{key}` and `@{term:key/selector}`.
+            # A key in a TeX command, such as `\cref{key}`, has an empty one.
+            wrapper = _mapping(occurrence.get("wrapper"))
+            before, after = str(wrapper.get("before", "@")), str(wrapper.get("after", ""))
+            sigil = "@" if before else ""
             findings.append(
                 RuleFinding(
                     rule,
-                    "warning",
-                    f"Undefined reference `@{key}`." + _did_you_mean([f"@{item}" for item in likely]),
+                    "error",
+                    f"Undefined reference `{sigil}{key}`." + _did_you_mean([f"{sigil}{item}" for item in likely]),
                     start,
                     end,
-                    suggestions=tuple(Suggestion(f"Use `@{item}`", f"@{item}") for item in likely),
+                    suggestions=tuple(Suggestion(f"Use `{before}{item}{after}`", f"{before}{item}{after}") for item in likely),
                     data={
                         "key": key,
                         "same_family_candidates": tuple(sorted(candidates)),
@@ -2336,7 +2394,50 @@ def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding
                     },
                 )
             )
+        findings.extend(_undeclared_terms(context, rule))
     return findings
+
+
+def _undeclared_terms(context: RuleContext, rule: str) -> Iterable[RuleFinding]:
+    """The citations of a term that its block does not declare: the export stops at them.
+
+    The snapshot gives the terms of the blocks of this document, and
+    `references.terms` those of the other documents: `{key: [selector, ...]}`.
+    """
+    data = _reference_data(context)
+    resolutions = _mapping(data.get("resolutions"))
+    declared = {str(key): set(_strings(selectors)) for key, selectors in _mapping(data.get("terms")).items()}
+    definitions = _mapping(data.get("snapshot")).get("definitions")
+    for raw in cast(Sequence[object], definitions) if isinstance(definitions, list) else ():
+        definition = _mapping(raw)
+        terms = definition.get("terms")
+        if isinstance(terms, list):
+            selectors = declared.setdefault(str(definition.get("key")), set())
+            selectors.update(str(_mapping(form).get("selector")) for form in cast(list[object], terms))
+    for placed in _citing_nodes(context):
+        for key in _cite_items(cast(Mapping[str, object], placed.node)):
+            term = _semantic_term(key, data)
+            # Without a resolution the host did not look for the block, and a missing one has its own finding.
+            if term is None or _mapping(resolutions.get(term.owner)).get("status") in (None, "missing"):
+                continue
+            selectors = declared.get(term.owner, set())
+            if term.selector in selectors:
+                continue
+            span = _key_span(context, placed, key)
+            start, end = span or (placed.start, placed.end)
+            named = sorted(selectors - {""})
+            similar = [str(name) for name, _distance, _index in process.extract(term.selector, named, scorer=OSA.distance, limit=3)]
+            base = f"{data['term_prefix']}{term.owner}"
+            known = f" It declares {', '.join(f'`{name}`' for name in named)}." if named else " It declares no terms."
+            yield RuleFinding(
+                rule,
+                "error",
+                f"The block `#{term.owner}` declares no term for `@{key}`." + known,
+                start,
+                end,
+                suggestions=tuple(Suggestion(f"Use `{base}/{name}`", "@{" + f"{base}/{name}" + "}") for name in similar) if span else (),
+                data={"key": key},
+            )
 
 
 def _cite_items(node: Mapping[str, object]) -> list[str]:
@@ -2384,135 +2485,183 @@ def _cite_source(node: Mapping[str, object]) -> str:
     return pandoc_plain(cast(PandocJson, typed_content[1]))
 
 
-def _citation_keys(context: RuleContext) -> frozenset[str] | None:
-    """Keys of the document's bibliography, or None when it has none to check against.
+def _citing_nodes(context: RuleContext) -> list[core.PlacedNode]:
+    return [placed for placed in core.placed_nodes(context) if placed.node.get("t") == "Cite"]
+
+
+def _key_span(context: RuleContext, placed: core.PlacedNode, key: str) -> tuple[int, int] | None:
+    """The source span of a key with its `@` in a citation, or None when the source spells it another way."""
+    start, _end = placed.locate(context.text, (_cite_source(cast(Mapping[str, object], placed.node)),))
+    # A key goes on over one mark of punctuation when a letter or digit follows.
+    spelling = re.compile(r"@(?:\{" + re.escape(key) + r"\}|" + re.escape(key) + r"(?![\w]|[:.#$%&+?<>~/-]\w))")
+    found = spelling.search(context.text, start, placed.end)
+    return None if found is None else found.span()
+
+
+class _MisnamedBlock(NamedTuple):
+    """A theorem block whose ID has another prefix than its class takes."""
+
+    key: str
+    authored_class: str
+    corrected: str
+    start: int
+    end: int
+
+
+def _misnamed_blocks(context: RuleContext) -> list[_MisnamedBlock]:
+    """The theorem blocks with an ID whose prefix is not that of their class.
+
+    A `prefix:` that is no family counts: a reference finds its block by the
+    family, so nothing can refer to `#q:main` on a `.question`. An ID without a
+    prefix, like `#main-result`, is an ordinary anchor and no attempt at one.
+    """
+    data = _reference_data(context)
+    class_to_prefix = {str(key).casefold(): str(value) for key, value in _mapping(data.get("theorem_class_to_prefix")).items()}
+    referenceable = set(_strings(data.get("referenceable_div_classes")))
+    proof = set(_strings(data.get("proof_div_classes")))
+    blocks: list[_MisnamedBlock] = []
+    for placed in core.placed_nodes(context):
+        if placed.node.get("t") != "Div":
+            continue
+        content = placed.node.get("c")
+        attr = core.pandoc_attr(content[0]) if isinstance(content, list) and len(content) == 2 else None
+        if attr is None or not attr[0]:
+            continue
+        key = attr[0]
+        classes = [item.casefold() for item in attr[1]]
+        authored = next((item for item in classes if item in referenceable), None)
+        parts = _reference_parts(key)
+        if authored is None or parts is None or proof.intersection(classes):
+            continue
+        _prefix, separator, remainder = parts
+        family = _reference_family(key, data)
+        expected = class_to_prefix.get(authored)
+        if expected is None or family == expected or (family is None and separator != ":"):
+            continue
+        start, end = placed.locate(context.text, (f"#{key}", f'"{key}"'))
+        blocks.append(_MisnamedBlock(key, authored, f"{expected}{separator}{remainder}", start, end))
+    return blocks
+
+
+def _class_family_mismatch(
+    context: RuleContext,
+    _options: Mapping[str, object],
+) -> Iterable[RuleFinding]:
+    """The blocks whose ID has the wrong prefix, and the references that this breaks.
+
+    The host gives the blocks of the other documents in
+    `references.misnamed_labels`: `{key: {"documentPath": str, "corrected": str}}`.
+    """
+    data = _reference_data(context)
+    blocks = _misnamed_blocks(context)
+    findings: list[RuleFinding] = []
+    for block in blocks:
+        parts = _reference_parts(block.corrected)
+        assert parts is not None, "A corrected ID has a prefix"
+        findings.append(
+            RuleFinding(
+                "reference/class-family-mismatch",
+                "error",
+                f"A `.{block.authored_class}` div takes a `{parts[0]}{parts[1]}` ID, but "
+                + f"this one is `#{block.key}`. Change the ID to `#{block.corrected}` or "
+                + "change the class.",
+                block.start,
+                block.end,
+                suggestions=(Suggestion(f"Use `#{block.corrected}`", f"#{block.corrected}"),) if context.text.startswith("#", block.start) else (),
+            )
+        )
+    places = {key: (str(_mapping(label).get("corrected")), f"in {_mapping(label).get('documentPath')}") for key, label in _misnamed_elsewhere(data).items()}
+    places |= {block.key: (block.corrected, f"at line {context.text.count(chr(10), 0, block.start) + 1}") for block in blocks}
+    for placed in _citing_nodes(context) if places else ():
+        for cited in _cite_items(cast(Mapping[str, object], placed.node)):
+            term = _semantic_term(cited, data)
+            key = cited if term is None else term.owner
+            if key not in places or _reference_family(key, data) is not None:
+                continue
+            corrected, place = places[key]
+            span = _key_span(context, placed, cited)
+            start, end = span or (placed.start, placed.end)
+            replacement = "@" + corrected if term is None else "@{" + cited.replace(key, corrected, 1) + "}"
+            findings.append(
+                RuleFinding(
+                    "reference/class-family-mismatch",
+                    "error",
+                    f"`@{cited}` cannot find the block `#{key}` {place}: its ID needs the prefix of its class. Use `{corrected}` there and here.",
+                    start,
+                    end,
+                    suggestions=(Suggestion(f"Use `{replacement}`", replacement),) if span else (),
+                    data={"key": key},
+                )
+            )
+    return findings
+
+
+def _misnamed_elsewhere(data: Mapping[str, object]) -> Mapping[str, object]:
+    return _mapping(data.get("misnamed_labels"))
+
+
+def _bibliography_paths(context: RuleContext) -> list[Path]:
+    """The files of the document's bibliography.
 
     The files are ``references.bibliographies`` from the lint context when the
     host supplies them (the host's citation renderer uses the same list), else
     the document's own ``bibliography`` metadata. Relative paths resolve from
-    the document's directory. A metadata file that does not exist is reported
-    by ``pandoc/missing-resource``; with it missing, no key can be judged.
+    the document's directory.
     """
 
     base = context.source_path.parent if context.source_path is not None else Path.cwd()
     configured = _reference_data(context).get("bibliographies")
     if configured is not None:
-        paths = [base / Path(item).expanduser() for item in _strings(configured)]
-    else:
-        value = _mapping(context.pandoc_document.get("meta")).get("bibliography")
-        authored = core.meta_strings(cast(PandocJson, value)) if value is not None else []
-        paths = [base / Path(item).expanduser() for item in authored]
-        if any(not record_path(path).is_file() for path in paths):
+        return [base / Path(item).expanduser() for item in _strings(configured)]
+    return _authored_bibliographies(context, base)
+
+
+def _authored_bibliographies(context: RuleContext, base: Path) -> list[Path]:
+    value = _mapping(context.pandoc_document.get("meta")).get("bibliography")
+    authored = core.meta_strings(cast(PandocJson, value)) if value is not None else []
+    return [base / Path(item).expanduser() for item in authored]
+
+
+def _citation_keys(context: RuleContext) -> frozenset[str] | None:
+    """Keys of the document's bibliography, or None when it has none to check against.
+
+    With one of the files missing or malformed no key can be judged: the
+    entry can be in that file. Another file than the document is wrong then,
+    so the check of the document goes on without this one rule.
+    """
+    paths = _bibliography_paths(context)
+    keys = set[str]()
+    for path in paths:
+        try:
+            keys |= bibliography_keys(path)
+        except OSError, ValueError:
             return None
-    if not paths:
-        return None
-    return frozenset[str]().union(*(bibliography_keys(path) for path in paths))
+    return frozenset(keys) if paths else None
 
 
-def _citation_forms() -> list[tuple[re.Pattern[str], str]]:
-    """Read Pandoc's authored-key patterns, tracking changes for the lint cache."""
-    path = record_path(Path.home() / ".pandoc" / "filters" / "citation-forms.json")
-    if not path.exists():
-        return []
-    catalog = cast(object, json.loads(path.read_text(encoding="utf-8")))
-    if not isinstance(catalog, list):
-        raise ValueError(f"{path}: expected a list of citation forms")
-    forms: list[tuple[re.Pattern[str], str]] = []
-    for item in cast(list[object], catalog):
-        form = _mapping(item)
-        pattern, key = form.get("pattern"), form.get("key")
-        if not isinstance(pattern, str) or not isinstance(key, str) or not key:
-            raise ValueError(f"{path}: each citation form needs a pattern and key")
-        forms.append((re.compile(pattern), key))
-    return forms
+def _unreadable_bibliographies(context: RuleContext, start: int, end: int) -> Iterable[RuleFinding]:
+    """Each file of the bibliography that gives no keys, at the citation that needs it.
 
-
-def _term_registry(context: RuleContext, data: Mapping[str, object],
-                   language: dict[str, object]) -> dict[str, list[str]]:
-    """Prefer source declarations and replace this buffer's saved entries."""
-    cached = context.cache.get("authoring/terms")
-    if cached is not None:
-        return cast(dict[str, list[str]], cached)
-    registry = {k: list(_strings(v)) for k, v in _mapping(data.get("terms")).items()}
-    defining = set(_strings(list(cast(Iterable[str], language["DEFINING"]))))
-    classes = cast(dict[str, str], language["CLASS_NAMES"])
-    parse_forms = cast(Callable[[str], list[tuple[str, str | None]]], language["forms"])
-    for node in walk_pandoc(context.pandoc_document):
-        if node.get("t") != "Div":
+    ``pandoc/missing-resource`` reports a missing file at the metadata that names it.
+    """
+    base = context.source_path.parent if context.source_path is not None else Path.cwd()
+    named = {path.resolve() for path in _authored_bibliographies(context, base)}
+    for path in _bibliography_paths(context):
+        missing = not record_path(path).is_file()
+        if missing and path.resolve() in named and context.source_path is not None:
             continue
-        parts = node.get("c")
-        if not isinstance(parts, list) or not parts:
-            continue
-        attr = core.pandoc_attr(parts[0])
-        if not attr or not attr[0] or not defining.intersection(classes.get(c, c) for c in attr[1]):
-            continue
-        owner, _, properties = attr
-        declared = parse_forms(dict(properties).get("defines", ""))
-        selectors = registry.setdefault(owner, [])
-        if declared:
-            selectors.append("")
-            selectors.extend(selector for _, selector in dict.fromkeys(declared) if selector)
-    context.cache["authoring/terms"] = registry
-    return registry
-
-
-def _semantic_term_findings(
-    context: RuleContext, _options: Mapping[str, object],
-) -> list[RuleFinding]:
-    data = _reference_data(context)
-    language = cast(dict[str, object], context.cache.get("authoring/language", {}))
-    prefix = str(language.get("TERM_PREFIX", ""))
-    if not prefix or prefix not in context.text:
-        return []
-    uses = cast(Callable[[PandocJson], Iterable[tuple[PandocJson, str, str]]], language["term_uses"])
-    by_node: dict[int, list[tuple[str, str]]] = {}
-    for node, key, reason in uses(context.pandoc_document):
-        by_node.setdefault(id(node), []).append((key, reason))
-    if not by_node:
-        return []
-    registry = _term_registry(context, data, language)
-    findings: list[RuleFinding] = []
-    cursor = 0
-    for item in walk_pandoc(context.pandoc_document):
-        # The same spelling in a code example must not attract a diagnostic.
-        if item.get("t") in ("Code", "CodeBlock"):
-            content = item.get("c")
-            if isinstance(content, list) and isinstance(content[1], str) and prefix in content[1]:
-                start = context.text.find(content[1], cursor)
-                if start >= 0:
-                    cursor = start + len(content[1])
-        entries = by_node.get(id(item))
-        if not entries:
-            continue
-        cluster = _cite_source(item) if item.get("t") == "Cite" else ""
-        cluster_start = context.text.find(cluster, cursor) if cluster else -1
-        for key, reason in entries:
-            # Pandoc drops braces from the inline text of a bare citation.
-            spellings = ("@" + key, "@{" + key + "}")
-            positions = ((context.text.find(token, cursor), token) for token in spellings)
-            start, token = min((pair for pair in positions if pair[0] >= 0), default=(-1, ""))
-            if start < 0:
-                continue
-            cursor = start + len(token)
-            owner, separator, selector = key[len(prefix):].partition("/")
-            if not reason:
-                if not registry and "terms" not in data:
-                    reason = "term registry unavailable for this document"
-                elif owner not in registry:
-                    reason = "unknown defining block"
-                elif (separator and not selector) or selector not in registry[owner]:
-                    reason = "undeclared term form"
-                elif registry[owner].count(selector) > 1 or registry[owner].count("") > 1:
-                    reason = "ambiguous term form"
-            if reason:
-                # A forbidden cluster is one error in the whole citation group.
-                end = cursor
-                if cluster_start >= 0 and cluster_start <= start and cursor <= cluster_start + len(cluster):
-                    start, end = cluster_start, cluster_start + len(cluster)
-                findings.append(RuleFinding(
-                    "reference/semantic-term", "warning", f"@{key}: {reason}", start, end,
-                ))
-    return findings
+        try:
+            _ = bibliography_keys(path)
+        except (OSError, ValueError) as error:
+            cause = "The file does not exist." if missing else str(error)
+            yield RuleFinding(
+                "citation/unreadable-bibliography",
+                "error",
+                f"The citations are not checked against the bibliography `{path.name}`. {cause}",
+                start,
+                end,
+                data={"path": str(path)},
+            )
 
 
 def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
@@ -2522,34 +2671,26 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     "fig. 1 and (Smith 2020)".
     """
     data = _reference_data(context)
-    citation_keys = _citation_keys(context) if rule == "citation/missing-bibliography-entry" else None
-    language = cast(dict[str, object], context.cache.get("authoring/language", {}))
-    prefix = str(language.get("TERM_PREFIX", ""))
-    forms = _citation_forms() if citation_keys is not None and not language else []
-    resolve = cast(Callable[[str], tuple[str, ...]], language.get("resolve"))
+    citing = _citing_nodes(context)
+    # A document reads its bibliography for the citations that it has: without
+    # one, no entry of the bibliography can change its findings.
+    cites_a_work = any(_reference_family(key, data) is None for placed in citing for key in _cite_items(cast(Mapping[str, object], placed.node)))
+    citation_keys = _citation_keys(context) if rule == "citation/missing-bibliography-entry" and cites_a_work else None
+    # `reference/class-family-mismatch` reports a key that names a block.
+    misnamed = set[str]() if citation_keys is None else {block.key for block in _misnamed_blocks(context)} | set(_misnamed_elsewhere(data))
     findings: list[RuleFinding] = []
-    cursor = 0
-    for node in walk_pandoc(context.pandoc_document):
-        if node.get("t") != "Cite":
-            continue
+    if rule == "citation/unreadable-bibliography":
+        if not cites_a_work:
+            return findings
+        first = next(placed for placed in citing if any(_reference_family(key, data) is None for key in _cite_items(cast(Mapping[str, object], placed.node))))
+        return list(_unreadable_bibliographies(context, *first.locate(context.text, (_cite_source(cast(Mapping[str, object], first.node)),))))
+    similar_keys: dict[str, list[str]] = {}
+    for placed in citing:
+        node = placed.node
         node_mapping = cast(Mapping[str, object], node)
         keys = _cite_items(node_mapping)
         cluster = _cite_source(node_mapping)
-        # Pandoc strips the braces from the inline text of bare @{key}.
-        if len(keys) == 1 and cluster == "@" + keys[0]:
-            braced = "@{" + keys[0] + "}"
-            positions = [(context.text.find(token, cursor), token) for token in (cluster, braced)]
-            cluster = min((pair for pair in positions if pair[0] >= 0), default=(-1, cluster))[1]
-        start = context.text.find(cluster, cursor) if cluster else -1
-        if start < 0 and cluster:
-            start = context.text.find(cluster)
-        if start < 0:
-            start = cursor
-            end = cursor
-        else:
-            end = start + len(cluster)
-            cursor = end
-        terms = [key for key in keys if prefix and key.startswith(prefix)]
+        start, end = placed.locate(context.text, (cluster,))
         families = [_reference_family(key, data) for key in keys]
         supported = sum(family is not None for family in families)
         if rule == "citation/mixed-reference-types" and supported > 0 and supported < len(keys):
@@ -2577,22 +2718,13 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
             )
         if rule == "citation/missing-bibliography-entry" and citation_keys is not None:
             for key, family in zip(keys, families, strict=True):
-                if key in terms:
+                if family is not None or key in misnamed or key in citation_keys or cited_key(key) in citation_keys:
                     continue
-                work = resolve(key)[0] if language else next(
-                    (target for pattern, target in forms if pattern.fullmatch(key)), key
-                )
-                if family is not None or work in citation_keys:
-                    continue
-                key_source = "@{" + key + "}"
-                relative = cluster.find(key_source)
-                if relative < 0:
-                    key_source = "@" + key
-                    relative = cluster.find(key_source)
-                key_start = start if relative < 0 else start + relative
-                # A missing work cannot be fixed by replacing an authored identifier.
-                similar = _similar_names(key, citation_keys, frozenset()) if work == key else []
-                braced = key_source.startswith("@{")
+                span = _key_span(context, placed, key)
+                if key not in similar_keys:
+                    similar_keys[key] = _similar_names(key, citation_keys, frozenset())
+                similar = similar_keys[key]
+                braced = span is not None and context.text.startswith("@{", span[0])
                 suggestions = (
                     tuple(
                         Suggestion(
@@ -2601,20 +2733,15 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
                         )
                         for name in similar
                     )
-                    if relative >= 0
+                    if span is not None
                     else ()
                 )
                 findings.append(
                     RuleFinding(
                         rule,
                         "error",
-                        (
-                            f"`@{key}` requires `@{work}`, which is not in the bibliography."
-                            if work != key
-                            else f"`@{key}` is not in the bibliography." + _did_you_mean([f"@{name}" for name in similar])
-                        ),
-                        key_start,
-                        key_start + (len(key_source) if relative >= 0 else 0),
+                        f"`@{key}` is not in the bibliography." + _did_you_mean([f"@{name}" for name in similar]),
+                        *(span or (start, start)),
                         suggestions=suggestions,
                         data={"key": key},
                     )
@@ -2633,8 +2760,8 @@ def _wikilink_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     """
     resolutions = _mapping(_wikilinks(context).get("resolutions"))
     findings: list[RuleFinding] = []
-    cursor = 0
-    for node in walk_pandoc(context.pandoc_document):
+    for placed in core.placed_nodes(context):
+        node = placed.node
         if node.get("t") != "Link":
             continue
         content = node.get("c")
@@ -2653,12 +2780,11 @@ def _wikilink_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
         name = target[0].split("#", 1)[0].strip()
         if not name:
             continue
-        opener = context.text.find("[[" + name, cursor)
+        opener = context.text.find("[[" + name, placed.start, placed.end)
         if opener < 0:
             continue
         start = opener + 2
         end = start + len(name)
-        cursor = end
         resolution = _mapping(resolutions.get(name))
         status = resolution.get("status")
         if rule == "link/missing-wikilink-target" and status == "missing":
@@ -2805,13 +2931,13 @@ def register_authoring_rules(registry: RuleRegistry) -> None:
             LintRule(
                 "math/user-macro-candidates",
                 "Math that one of the user's macros can express.",
-                RuleLevel.INFO,
+                RuleLevel.HINT,
                 _user_macro_candidates,
             ),
             LintRule(
                 "math/script-macro-candidates",
                 "Symbolic scripts with several possible semantic macro meanings.",
-                RuleLevel.INFO,
+                RuleLevel.HINT,
                 lambda context, options: _script_macro_candidates(context),
             ),
             LintRule(
@@ -2886,12 +3012,14 @@ def register_authoring_rules(registry: RuleRegistry) -> None:
                 "reference/class-family-mismatch",
                 "Theorem class and ID prefix disagree.",
                 RuleLevel.ERROR,
-                _snapshot_check("reference/class-family-mismatch"),
+                _class_family_mismatch,
             ),
             LintRule(
                 "reference/missing-workspace-definition",
                 "Cross-reference to an ID that no document defines.",
+                RuleLevel.ERROR,
                 check=_snapshot_check("reference/missing-workspace-definition"),
+                reads_tex=True,
             ),
             LintRule(
                 "citation/mixed-reference-types",
@@ -2899,16 +3027,16 @@ def register_authoring_rules(registry: RuleRegistry) -> None:
                 check=_citation_check("citation/mixed-reference-types"),
             ),
             LintRule(
-                "reference/semantic-term",
-                "Check the declaration and display form of a semantic term.",
-                RuleLevel.ERROR,
-                _semantic_term_findings,
-            ),
-            LintRule(
                 "citation/missing-bibliography-entry",
                 "Citation key is not in the bibliography.",
                 RuleLevel.ERROR,
                 _citation_check("citation/missing-bibliography-entry"),
+            ),
+            LintRule(
+                "citation/unreadable-bibliography",
+                "Bibliography cannot be read, so the citations are not checked against it.",
+                RuleLevel.ERROR,
+                _citation_check("citation/unreadable-bibliography"),
             ),
             LintRule(
                 "link/missing-wikilink-target",

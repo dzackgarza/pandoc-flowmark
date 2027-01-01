@@ -55,6 +55,7 @@ def test_tex_macro_sources_drive_unknown_and_candidate_rules(tmp_path: Path) -> 
     prefer = next(diagnostic for diagnostic in diagnostics if diagnostic.rule == "math/user-macro-candidates")
     assert prefer.data == {"candidates": ("\\RR",)}
     assert next(d for d in diagnostics if d.rule == "math/notation-consistency").severity.value == "info"
+    assert prefer.severity.value == "hint"
 
 
 def test_packages_of_pandocs_latex_template_are_loaded() -> None:
@@ -640,6 +641,127 @@ def test_reference_rules_consume_context_data() -> None:
     assert "reference/missing-workspace-definition" in rules
 
 
+THEOREM_REFERENCES: dict[str, object] = {
+    "reference_families": ["thm", "qst"],
+    "theorem_families": ["thm", "qst"],
+    "family_aliases": {},
+    "referenceable_div_classes": ["theorem", "question"],
+    "proof_div_classes": ["proof"],
+    "theorem_class_to_prefix": {"theorem": "thm", "question": "qst"},
+}
+
+
+def test_a_block_id_with_an_unknown_prefix_is_reported_with_the_references_to_it(tmp_path: Path) -> None:
+    """Nothing can refer to `#q:main`: the fault is the ID and not the bibliography."""
+    bibliography = tmp_path / "references.bib"
+    bibliography.write_text(KNOWN_BIB)
+    context: dict[str, object] = {
+        "references": {
+            **THEOREM_REFERENCES,
+            "bibliographies": [str(bibliography)],
+            "misnamed_labels": {"q:far": {"documentPath": "far.md", "corrected": "qst:far"}},
+        }
+    }
+    source = "::: {.question #q:main}\nWhy?\n:::\n\nBy @q:main and [@FS86; @q:far, p. 2], not @q:mainly.\n"
+    diagnostics = [item for item in lint_text(source, options(context)) if item.rule.startswith(("reference/", "citation/missing"))]
+    line = source.splitlines()[4]
+    found = [(item.rule, item.line, item.column - 1, [fix.replacement for fix in item.suggestions]) for item in diagnostics]
+    mismatch = "reference/class-family-mismatch"
+    assert found == [
+        (mismatch, 1, source.index("#q:main"), ["#qst:main"]),
+        (mismatch, 5, line.index("@q:main"), ["@qst:main"]),
+        (mismatch, 5, line.index("@q:far"), ["@qst:far"]),
+        ("citation/missing-bibliography-entry", 5, line.index("@q:mainly"), []),
+    ]
+    assert "line 1" in diagnostics[1].message
+    assert "far.md" in diagnostics[2].message
+
+
+def test_a_term_of_a_block_is_no_work_of_the_bibliography(tmp_path: Path) -> None:
+    """`@{term:thm:x/y}` names a term that a block declares, here or in another document."""
+    bibliography = tmp_path / "references.bib"
+    bibliography.write_text(KNOWN_BIB)
+    source = "By @{term:thm:here/one}, @{term:thm:far}, @{term:thm:far/two}, @{term:thm:far/tow}, @{term:thm:gone/x} and @{term:q:far/two}.\n"
+    gone = source.index("@{term:thm:gone/x}")
+    context: dict[str, object] = {
+        "references": {
+            **THEOREM_REFERENCES,
+            "term_prefix": "term:",
+            "bibliographies": [str(bibliography)],
+            "misnamed_labels": {"q:far": {"documentPath": "far.md", "corrected": "qst:far"}},
+            "terms": {"thm:far": ["", "two"]},
+            "resolutions": {"thm:here": {"status": "resolved"}, "thm:far": {"status": "resolved"}, "thm:gone": {"status": "missing"}},
+            "snapshot": {
+                "definitions": [{"key": "thm:here", "terms": [{"selector": ""}, {"selector": "one"}], "range": {"from": 0, "to": 0}}],
+                "occurrences": [
+                    {
+                        "key": "thm:gone",
+                        "family": "thm",
+                        "wrapper": {"before": "@{term:", "after": "/x}"},
+                        "range": {"from": gone, "to": gone + len("@{term:thm:gone/x}")},
+                    }
+                ],
+            },
+        }
+    }
+    diagnostics = [item for item in lint_text(source, options(context)) if item.rule.startswith(("reference/", "citation/"))]
+    found = {(item.rule, item.column - 1, tuple(fix.replacement for fix in item.suggestions)) for item in diagnostics}
+    missing = "reference/missing-workspace-definition"
+    assert found == {
+        (missing, source.index("@{term:thm:far/tow}"), ("@{term:thm:far/two}",)),
+        (missing, gone, ()),
+        ("reference/class-family-mismatch", source.index("@{term:q:far/two}"), ("@{term:qst:far/two}",)),
+    }
+
+
+def test_an_undefined_key_of_a_tex_command_is_replaced_alone() -> None:
+    source = "By \\cref{lem:a,thm:main-claim}.\n"
+    start = source.index("thm:main-claim")
+    context: dict[str, object] = {
+        "references": {
+            "reference_families": ["thm", "lem"],
+            "resolutions": {"lem:a": {"status": "resolved"}, "thm:main": {"status": "resolved"}, "thm:main-claim": {"status": "missing"}},
+            "snapshot": {
+                "definitions": [],
+                "occurrences": [
+                    {"key": "thm:main-claim", "family": "thm", "wrapper": {"before": "", "after": ""}, "range": {"from": start, "to": start + len("thm:main-claim")}},
+                ],
+            },
+        }
+    }
+    found = [item for item in lint_text(source, options(context)) if item.rule == "reference/missing-workspace-definition"]
+    assert [item.column - 1 for item in found] == [start]
+    assert found[0].message == "Undefined reference `thm:main-claim`. Did you mean `thm:main`?"
+    assert [fix.replacement for fix in found[0].suggestions] == ["thm:main"]
+
+
+def test_a_latex_document_is_checked_against_the_facts_of_the_host_alone() -> None:
+    source = "# % \\ref{main-clam} @thm:x [[no]]\n$\\undefined\n"
+    start = source.index("main-clam")
+    context: dict[str, object] = {
+        "references": {
+            "reference_families": ["thm"],
+            "resolutions": {"main-claim": {"status": "resolved"}, "main-clam": {"status": "missing"}},
+            "snapshot": {
+                "definitions": [],
+                "occurrences": [
+                    {"key": "main-clam", "family": "", "wrapper": {"before": "", "after": ""}, "range": {"from": start, "to": start + len("main-clam")}},
+                ],
+            },
+        }
+    }
+    found = lint_text(source, options(context), tex_source=True)
+    assert [(item.rule, item.column - 1) for item in found] == [("reference/missing-workspace-definition", start)]
+    assert found[0].message == "Undefined reference `main-clam`. Did you mean `main-claim`?"
+    assert [fix.replacement for fix in found[0].suggestions] == ["main-claim"]
+
+
+def test_a_block_id_without_a_prefix_is_an_ordinary_anchor() -> None:
+    source = "::: {.theorem #main-result}\nBody.\n:::\n\n::: {.theorem #thm:main}\nBody.\n:::\n"
+    diagnostics = lint_text(source, options({"references": THEOREM_REFERENCES}))
+    assert all(item.rule != "reference/class-family-mismatch" for item in diagnostics)
+
+
 def test_reference_div_semantics_are_derived_from_pandoc_ast() -> None:
     source = "::: {.proof .lemma #lem:proof-conflict}\nProof and lemma conflict.\n:::\n\n::: {.note #thm:untyped}\nUntyped theorem id.\n:::\n"
     context: dict[str, object] = {
@@ -758,100 +880,43 @@ def test_missing_citations_are_checked_against_the_host_bibliography_files(
     assert missing == [{"key": "Missing"}]
 
 
-def test_family_and_work_from_one_isolated_pandoc_installation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source = Path.home() / ".pandoc/filters"
-    if not (source / "authoring.py").exists():
-        pytest.skip("requires the Pandoc authoring installation")
-    root = tmp_path / ".pandoc/filters"
-    root.mkdir(parents=True)
-    (root / "authoring.py").write_bytes((source / "authoring.py").read_bytes())
-    catalog = json.loads((source / "authoring.json").read_text())
-    catalog["theorems"].append({
-        "prefix": "trial", "displayName": "Trial", "divClass": "trialblock", "group": "result",
-    })
-    (root / "authoring.json").write_text(json.dumps(catalog))
-    forms = json.loads((source / "citation-forms.json").read_text())
-    forms[0]["key"] = "FS86"
-    (root / "citation-forms.json").write_text(json.dumps(forms))
-    monkeypatch.setenv("HOME", str(tmp_path))
-    bib = tmp_path / "works.bib"
-    bib.write_text(KNOWN_BIB)
-    context = {"references": {"bibliographies": [str(bib)], "reference_families": ["other"]}}
-    document = "See @trial:a, @stacks-04WM, @trials:a, and @stacks-04Wm.\n"
-    errors = [item.message for item in lint_text(document, options(context))
-              if item.rule == "citation/missing-bibliography-entry"]
-    assert len(errors) == 2
-    assert "@trials:a" in errors[0] and "@stacks-04Wm" in errors[1]
+def test_a_document_without_a_citation_needs_no_bibliography(tmp_path: Path) -> None:
+    broken = tmp_path / "broken.bib"
+    broken.write_text("@article{Nikulin80, author={")
+    context = options({"references": {"bibliographies": [str(broken)], "reference_families": ["thm"]}})
+    assert all(item.rule != "citation/missing-bibliography-entry" for item in lint_text("See @thm:main.\n", context))
 
 
-def test_semantic_term_source_and_live_overlays() -> None:
-    if not (Path.home() / ".pandoc/filters/authoring.py").exists():
-        pytest.skip("requires the Pandoc authoring installation")
-
-    def errors(source: str, data: dict[str, object]) -> list[str]:
-        findings = [item for item in lint_text("Intro.\n\n" + source, options({"references": data}))
-                    if item.rule == "reference/semantic-term"]
-        assert all(item.line == 3 and item.column == 1 for item in findings)
-        return [item.message for item in findings]
-
-    use = "@{term:def:a/many}"
-    local = '\n\n::: {.definition #def:a defines="Blue bird; many|Blue birds"}\nText\n:::\n'
-    assert not errors(use + local, {})
-    short = local.replace(".definition", ".def")
-    assert not errors(use + short.replace("Blue birds", "Blue birds; many|Blue birds"), {})
-    assert "ambiguous" in errors(use + short.replace("Blue birds", "Blue birds; many|Birds"), {})[0]
-    assert "undeclared" in errors("@{term:def:a/}" + short, {})[0]
-    assert not errors(use, {"terms": {"def:a": ["", "many"]}})
-    assert "undeclared term form" in errors(use, {"terms": {"def:a": ["", "new"]}})[0]
-    assert "unknown defining block" in errors(use, {"terms": {}})[0]
-    assert "unavailable" in errors(use, {})[0]
-    assert "bare" in errors("[" + use + "; @work]", {})[0]
+@pytest.mark.parametrize("content", [None, "@article{Nikulin80, author={"])
+def test_a_bibliography_that_cannot_be_read_is_a_finding_and_the_rest_is_checked(tmp_path: Path, content: str | None) -> None:
+    """The document is not at fault: its other findings must still reach the author."""
+    bibliography = tmp_path / "references.bib"
+    if content is not None:
+        bibliography.write_text(content)
+    context = options({"references": {"bibliographies": [str(bibliography)]}})
+    diagnostics = lint_text("# One\n\n### Three\n\nSee @Nikulin80 and @Kon97.\n", context)
+    assert [(item.rule, item.line, item.severity) for item in diagnostics if item.rule.startswith("citation/")] == [("citation/unreadable-bibliography", 5, "error")]
+    assert "heading/increment" in {item.rule for item in diagnostics}
 
 
-def test_semantic_term_rejects_wrappers_and_raw_tex_at_the_use() -> None:
-    if not (Path.home() / ".pandoc/filters/authoring.py").exists():
-        pytest.skip("requires the Pandoc authoring installation")
-    term = "@{term:def:a/many}"
-    source = (
-        f"`{term}` and {term}.\n\n"
-        f"A *phrase containing {term}* and [{term}](https://example.com).\n\n"
-        f"Use ${term}$ or $@term:def:a/many$.\n"
-    )
-    context = options({"references": {"terms": {"def:a": ["", "many"]}}})
-    errors = [d for d in lint_text(source, context) if d.rule == "reference/semantic-term"]
-    assert [(d.line, d.column, source.splitlines()[d.line - 1][d.column - 1:d.end_column - 1])
-            for d in errors] == [
-        (3, 22, term), (3, 47, term), (5, 6, term), (5, 30, "@term:def:a/many"),
-    ]
-    assert all("wrapper" in d.message for d in errors[:2])
-    assert all("raw TeX" in d.message for d in errors[2:])
+def test_a_missing_bibliography_is_reported_once_where_the_metadata_names_it(tmp_path: Path) -> None:
+    document = tmp_path / "talk.md"
+    context = options({"references": {"bibliographies": [str(tmp_path / "references.bib")]}})
+    source = "---\nbibliography: ./references.bib\n---\n\nSee @Nikulin80.\n"
+    diagnostics = lint_text(source, context, source_path=document)
+    assert [(item.rule, item.line) for item in diagnostics] == [("pandoc/missing-resource", 2)]
 
 
-def test_pandoc_citation_forms_require_the_work_and_preserve_the_authored_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    catalog = tmp_path / ".pandoc" / "filters" / "citation-forms.json"
-    catalog.parent.mkdir(parents=True)
-    catalog.write_text(json.dumps([{
-        "pattern": "^part[-]([A-Z][0-9])$", "key": "FS86", "label": "Part ", "url": "https://example.org/p/",
-    }]))
-    bibliography = tmp_path / "works.bib"
-    bibliography.write_text(KNOWN_BIB)
-    context = {"references": {"bibliographies": [str(bibliography)]}}
-    source = "See [@part-A1; @part-a1; @part-A12].\n"
+def test_a_macro_that_sets_wide_space_is_no_candidate_for_the_same_text_without_it(tmp_path: Path) -> None:
+    macros = tmp_path / "defs.tex"
+    macros.write_text("\\newcommand{\\qtext}[1]{{\\quad \\operatorname{#1} \\quad}}\n")
+    context = options(tex_context({"macro_sources": [str(macros)]}))
 
-    def missing() -> list[str]:
-        return [item.message for item in lint_text(source, options(context))
-                if item.rule == "citation/missing-bibliography-entry"]
+    def candidates(source: str) -> list[str]:
+        return [suggestion.replacement for item in lint_text(source, context) if item.rule == "math/user-macro-candidates" for suggestion in item.suggestions]
 
-    errors = missing()
-    assert len(errors) == 2
-    assert "`@part-a1`" in errors[0] and "`@part-A12`" in errors[1]
-    bibliography.write_text(KNOWN_BIB.replace("FS86", "part-A1"))
-    assert "`@part-A1` requires `@FS86`" in missing()[0]
+    assert candidates("Let $\\operatorname{Prim}(X)$.\n") == []
+    assert candidates("Let $A \\quad \\operatorname{and} \\quad B$.\n") == ["\\qtext{and}"]
 
 
 def test_document_bibliography_metadata_is_read_relative_to_the_document(
@@ -877,6 +942,27 @@ def test_editing_the_bibliography_file_changes_the_known_keys(tmp_path: Path) ->
     assert missing() == ["citation/missing-bibliography-entry"]
     bibliography.write_text(KNOWN_BIB + "@article{Nikulin80, author={Nikulin, V. V.}, title={Integral forms}, " + "journal={Izv.}, year={1980}}\n")
     assert missing() == []
+
+
+def test_an_authored_citation_form_cites_the_work_of_its_catalog(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    filters = tmp_path / ".pandoc" / "filters"
+    filters.mkdir(parents=True)
+    (filters / "citation-forms.json").write_text(json.dumps([{"pattern": "^stacks[-]([A-Z0-9]{4})$", "key": "The25"}]))
+    bibliography = tmp_path / "references.bib"
+    context: dict[str, object] = {"references": {"bibliographies": [str(bibliography)]}}
+
+    def missing() -> list[object]:
+        diagnostics = lint_text("See [@stacks-04WM; @stacks-04].\n", options(context))
+        return [item.data["key"] for item in diagnostics if item.rule == "citation/missing-bibliography-entry"]
+
+    bibliography.write_text(KNOWN_BIB)
+    assert missing() == ["stacks-04WM", "stacks-04"]
+    bibliography.write_text("@online{The25, title={The {Stacks} project}, year={2025}}\n")
+    assert missing() == ["stacks-04"]
 
 
 def test_tikz_compile_diagnostic_is_extension_context() -> None:

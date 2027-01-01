@@ -408,6 +408,14 @@ It also reports mathematics written outside `$...$`: `math/outside-math-mode` fo
 `math/backslash-delimiter` reports `\(...\)` and `\[...\]`, which pandoc’s `markdown` reads as a literal parenthesis or bracket, not math.
 `pandoc/ambiguous-input` adds the high-confidence ambiguity checks from Flowmark’s preflight, while `format/canonical` reports remaining source ranges that differ from Flowmark’s canonical rendering.
 
+The severities are those of the Language Server Protocol, and say what a finding asks of the author.
+An `error` is something an export gets wrong, such as an undefined reference or a citation that is not in the bibliography.
+A `warning` or `info` is worth a look.
+A `hint` is a choice and not a fault: one of your macros can also write this notation.
+A document has a hint at most of its formulas, so an editor offers them where the author points and does not list them among the problems.
+
+A bibliography that is missing or malformed does not stop the lint: it is a finding (`pandoc/missing-resource`, `citation/unreadable-bibliography`), the citation keys are not judged without it, and every other rule runs.
+
 A diagnostic may carry `suggestions`, edits an editor offers for the author to choose, and a `fix`, the one edit that needs no choice and keeps the document’s meaning (ESLint’s `fix` beside its `suggestions`). `flowmark-lint --fix` applies every `fix`, writes the file, and reports the diagnostics that remain; `flowmark.fix_text()` is the Python API. The rules with a `fix` are `math/bare-operator` (`sin` → `\sin`), `style/bare-url` (`<url>`), `style/unordered-list-marker` (the majority marker), `link/relative-wikilink` (the canonical name) and `citation/mixed-reference-types` (a group without locators split into a cross-reference and a citation).
 
 Pure house-style policies are opt-in instead of being treated as Markdown correctness:
@@ -446,7 +454,7 @@ The fibre is $\overline{\Agn}$.
     consider `\Agbar` instead.
 ```
 
-It matches a macro’s body after normalizing whitespace and braces away, so `\overline{\Agn}` and `\overline \Agn` both match `\newcommand{\Agbar}{\overline{\Agn}}`. An argument may sit at either end of the body (`\newcommand{\red}[1]{#1_{\mathrm{red}}}` is matched too), but a body whose argument is both first and last (`#1\overline{#1}`) is not, because neither end is then delimited.
+It matches a macro’s body after normalizing whitespace, thin spaces and braces away (`\quad` is visible in the output, so a macro that sets it matches only text that has it), so `\overline{\Agn}` and `\overline \Agn` both match `\newcommand{\Agbar}{\overline{\Agn}}`. An argument may sit at either end of the body (`\newcommand{\red}[1]{#1_{\mathrm{red}}}` is matched too), but a body whose argument is both first and last (`#1\overline{#1}`) is not, because neither end is then delimited.
 The rule is advisory: it carries `suggestions`, not a `fix`, so `--fix` never rewrites math.
 Two macros with one body are two meanings that share notation (`\discriminant` and `\laplacian` both render `\Delta`), so a span that matches more than one macro is reported as a choice of meaning, with one suggestion for each macro.
 
@@ -504,12 +512,50 @@ known_commands = ["\\ bespoke"]
 `tex/unknown-command` also draws on this table: it consults a bundled TeXstudio command index to say a command belongs to a package the document does not load, which is a more useful report than “undefined”.
 A package is active when the core of the index, the `packages` and `classes` of the table, the macro sources or the raw TeX of the document load it, and so is each package that an active package includes.
 `flowmark-lint --tex-vocabulary --format json` prints the path of the index and the packages that the table and the macro sources activate, without a document, so an editor can complete the same commands that the rule accepts: it adds the packages that the raw TeX of its document loads.
-The `references` table carries the document `snapshot`, project `resolutions`, and `terms` from other documents.
-Flowmark reads declarations in the current buffer directly.
-The installed `~/.pandoc/filters/authoring.py` supplies theorem families and aliases from `authoring.json`.
-The citation rules read `citation-forms.json` in the same directory.
-The other context tables are `wikilinks` and `compiler` (`tikz.diagnostics`).
+The other context tables are `references` (`snapshot`, `resolutions`, `misnamed_labels` for the blocks of other documents whose ID has a prefix that no reference finds, `terms` for the terms that they declare, `term_prefix` for the prefix of a citation of a term, `theorem_families`, `theorem_class_to_prefix`, `referenceable_div_classes`, `proof_div_classes`, `family_aliases`), `wikilinks`, and `compiler` (`tikz.diagnostics`).
+
+## Language server
+
+`flowmark-server` is Flowmark as a [language server](https://microsoft.github.io/language-server-protocol/) on standard input and output.
+An editor keeps one server running instead of starting a command for each request, as `ruff server` replaced the process per request of `ruff-lsp`.
+The server runs the same linter and formatter as the commands.
+
+| Request | Answer |
+| --- | --- |
+| `textDocument/diagnostic` | The diagnostics of `flowmark-lint`. `Diagnostic.data` holds the `suggestions`, the `fix` and the `data` of the rule. |
+| `textDocument/codeAction` | A quick fix for each suggestion of the diagnostics in the request, with the machine `fix` preferred. For the kind `source.fixAll.flowmark`, the edit of `flowmark-lint --fix`. |
+| `textDocument/formatting` | The edit of `flowmark`. |
+| `workspace/executeCommand`, `flowmark.texVocabulary` | The answer of `flowmark-lint --tex-vocabulary --format json` for the document URI in the arguments. |
+| `workspace/executeCommand`, `flowmark.annotatedText` | The document as the [annotated text](https://languagetool.org/http-api/) that LanguageTool's `/v2/check` takes as `data`. |
+| `workspace/executeCommand`, `flowmark.bibliographyKeys` | The citation keys of the bibliography file whose URI is in the arguments, sorted. The lint checks citations against them. |
+
+The annotated text lets a grammar checker read the prose of a document.
+Each piece of mathematics and raw TeX is markup that reads as the letter `X` with the punctuation that ends it, so a sentence goes on across a display.
+LanguageTool answers with places in the document itself.
+
+A document that the editor opens with the language identifier `latex` or `tex` is not read as Markdown.
+Its diagnostics are those of the rules that rest on the facts of the editor alone: `reference/missing-workspace-definition` reports the references in the snapshot whose resolution is `missing`.
+
+The settings have the keys of a config file and override the config file of the document, one rule and one context table at a time.
+The server asks for them before each answer with `workspace/configuration`, section `flowmark`, and the document as `scopeUri`.
+So an editor can give each document its own lint context, for example the references of its workspace:
+
+```json
+{
+  "lint": {
+    "rules": { "math/subset-notation": "off" },
+    "context": { "tex": { "packages": ["amssymb"] } }
+  }
+}
+```
+
+An editor without `workspace/configuration` gives the settings as `initializationOptions.settings`, or in `workspace/didChangeConfiguration` under `flowmark`.
+When a setting or another file that a diagnostic depends on has changed, the editor asks for the diagnostics again.
+
+`$/cancelRequest` stops the work of a request, its Pandoc process included.
+A request that cannot be answered, for example because of a wrong config file, gets the error `RequestFailed` with the reason.
 
 ## Project Docs
 
 For development workflows, see [development.md](docs/development.md).
+For the subsystems, with diagrams and source references, see the [architecture map](ARCHITECTURE.md).

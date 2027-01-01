@@ -187,22 +187,14 @@ def _options(
     config: LintConfig,
     parser: argparse.ArgumentParser,
 ) -> LintOptions:
-    rules = dict(config.rules)
-    rules.update(_rule_overrides(args.rule, parser))
-    context = dict(config.context)
-    context.update(_context(args.context, parser))
-    configured_plugins = config.plugins
-    cli_plugins = tuple(args.plugin)
-    max_line_length = args.max_line_length if args.max_line_length is not None else config.max_line_length
-    discover_plugins = False if args.no_discover_plugins else (True if config.discover_plugins is None else config.discover_plugins)
-    return LintOptions(
-        styles=frozenset(StyleRule(value) for value in args.style),
-        max_line_length=max_line_length,
-        rules=rules,
-        plugins=configured_plugins + cli_plugins,
-        context=context,
-        discover_plugins=discover_plugins,
+    flags = LintConfig(
+        rules=dict(_rule_overrides(args.rule, parser)),
+        plugins=tuple(args.plugin),
+        context=_context(args.context, parser),
+        max_line_length=args.max_line_length,
+        discover_plugins=False if args.no_discover_plugins else None,
     )
+    return LintOptions.from_config(config.overridden_by(flags), (StyleRule(value) for value in args.style))
 
 
 def _read(path: str) -> str:
@@ -270,15 +262,7 @@ def _print_tex_vocabulary(args: argparse.Namespace, parser: argparse.ArgumentPar
     except ValueError as error:
         parser.error(str(error))
     if args.output_format == "json":
-        json.dump(
-            {
-                "version": 1,
-                "index": str(vocabulary.index),
-                "packages": list(vocabulary.packages),
-            },
-            sys.stdout,
-            ensure_ascii=False,
-        )
+        json.dump(vocabulary.to_json(), sys.stdout, ensure_ascii=False)
         sys.stdout.write("\n")
     else:
         print(vocabulary.index)
