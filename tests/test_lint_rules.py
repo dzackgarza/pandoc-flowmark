@@ -716,6 +716,12 @@ def test_tex_in_a_div_title_is_not_prose() -> None:
     assert "math/outside-math-mode" not in rule_ids(source)
 
 
+def test_a_tex_command_with_options_is_not_prose() -> None:
+    """Pandoc reads `\\hyperref[key]{text}` as raw TeX, like `\\cref{key}`."""
+    source = "See \\hyperref[thm:x_1]{the theorem} and \\cite[p. 2]{knuth}, then x_0.\n"
+    assert _findings(source, "math/outside-math-mode") == ["_0"]
+
+
 def test_footnote_labels_are_not_prose() -> None:
     """
     `[^label]` is Pandoc's footnote syntax: the marker of a reference and the

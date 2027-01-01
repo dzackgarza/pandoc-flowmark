@@ -439,7 +439,7 @@ def _mark(protected: bytearray, start: int, end: int) -> None:
     protected[start:end] = b"\x01" * (end - start)
 
 
-_TEX_COMMAND_WITH_GROUP = re.compile(r"\\[a-zA-Z]+(?=\{)")
+_TEX_COMMAND_WITH_GROUP = re.compile(r"\\[a-zA-Z]+(?:\[[^\[\]\n]*\])*(?=\{)")
 _RAW_TEX_GROUP_DEPTH = 3
 
 
@@ -465,7 +465,10 @@ def _build_protected_map(text: str, frontmatter: _Frontmatter | None) -> bytearr
 
 
 def _raw_tex_commands(text: str) -> list[tuple[int, int]]:
-    """Each control word with the brace groups that follow it, groups nested at most three deep."""
+    """
+    Each control word with its options in brackets and the brace groups that follow
+    it, groups nested at most three deep.
+    """
     groups: dict[int, tuple[int, int]] = {}
     """End and nesting depth of each closed brace group, by its opening offset."""
     open_groups: list[list[int]] = []
