@@ -758,6 +758,102 @@ def test_missing_citations_are_checked_against_the_host_bibliography_files(
     assert missing == [{"key": "Missing"}]
 
 
+def test_family_and_work_from_one_isolated_pandoc_installation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = Path.home() / ".pandoc/filters"
+    if not (source / "authoring.py").exists():
+        pytest.skip("requires the Pandoc authoring installation")
+    root = tmp_path / ".pandoc/filters"
+    root.mkdir(parents=True)
+    (root / "authoring.py").write_bytes((source / "authoring.py").read_bytes())
+    catalog = json.loads((source / "authoring.json").read_text())
+    catalog["theorems"].append({
+        "prefix": "trial", "displayName": "Trial", "divClass": "trialblock", "group": "result",
+    })
+    (root / "authoring.json").write_text(json.dumps(catalog))
+    forms = json.loads((source / "citation-forms.json").read_text())
+    forms[0]["key"] = "FS86"
+    (root / "citation-forms.json").write_text(json.dumps(forms))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    bib = tmp_path / "works.bib"
+    bib.write_text(KNOWN_BIB)
+    context = {"references": {"bibliographies": [str(bib)], "reference_families": ["other"]}}
+    document = "See @trial:a, @stacks-04WM, @trials:a, and @stacks-04Wm.\n"
+    errors = [item.message for item in lint_text(document, options(context))
+              if item.rule == "citation/missing-bibliography-entry"]
+    assert len(errors) == 2
+    assert "@trials:a" in errors[0] and "@stacks-04Wm" in errors[1]
+
+
+def test_semantic_term_source_and_live_overlays() -> None:
+    if not (Path.home() / ".pandoc/filters/authoring.py").exists():
+        pytest.skip("requires the Pandoc authoring installation")
+
+    def errors(source: str, data: dict[str, object]) -> list[str]:
+        findings = [item for item in lint_text("Intro.\n\n" + source, options({"references": data}))
+                    if item.rule == "reference/semantic-term"]
+        assert all(item.line == 3 and item.column == 1 for item in findings)
+        return [item.message for item in findings]
+
+    use = "@{term:def:a/many}"
+    local = '\n\n::: {.definition #def:a defines="Blue bird; many|Blue birds"}\nText\n:::\n'
+    assert not errors(use + local, {})
+    short = local.replace(".definition", ".def")
+    assert not errors(use + short.replace("Blue birds", "Blue birds; many|Blue birds"), {})
+    assert "ambiguous" in errors(use + short.replace("Blue birds", "Blue birds; many|Birds"), {})[0]
+    assert "undeclared" in errors("@{term:def:a/}" + short, {})[0]
+    assert not errors(use, {"terms": {"def:a": ["", "many"]}})
+    assert "undeclared term form" in errors(use, {"terms": {"def:a": ["", "new"]}})[0]
+    assert "unknown defining block" in errors(use, {"terms": {}})[0]
+    assert "unavailable" in errors(use, {})[0]
+    assert "bare" in errors("[" + use + "; @work]", {})[0]
+
+
+def test_semantic_term_rejects_wrappers_and_raw_tex_at_the_use() -> None:
+    if not (Path.home() / ".pandoc/filters/authoring.py").exists():
+        pytest.skip("requires the Pandoc authoring installation")
+    term = "@{term:def:a/many}"
+    source = (
+        f"`{term}` and {term}.\n\n"
+        f"A *phrase containing {term}* and [{term}](https://example.com).\n\n"
+        f"Use ${term}$ or $@term:def:a/many$.\n"
+    )
+    context = options({"references": {"terms": {"def:a": ["", "many"]}}})
+    errors = [d for d in lint_text(source, context) if d.rule == "reference/semantic-term"]
+    assert [(d.line, d.column, source.splitlines()[d.line - 1][d.column - 1:d.end_column - 1])
+            for d in errors] == [
+        (3, 22, term), (3, 47, term), (5, 6, term), (5, 30, "@term:def:a/many"),
+    ]
+    assert all("wrapper" in d.message for d in errors[:2])
+    assert all("raw TeX" in d.message for d in errors[2:])
+
+
+def test_pandoc_citation_forms_require_the_work_and_preserve_the_authored_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    catalog = tmp_path / ".pandoc" / "filters" / "citation-forms.json"
+    catalog.parent.mkdir(parents=True)
+    catalog.write_text(json.dumps([{
+        "pattern": "^part[-]([A-Z][0-9])$", "key": "FS86", "label": "Part ", "url": "https://example.org/p/",
+    }]))
+    bibliography = tmp_path / "works.bib"
+    bibliography.write_text(KNOWN_BIB)
+    context = {"references": {"bibliographies": [str(bibliography)]}}
+    source = "See [@part-A1; @part-a1; @part-A12].\n"
+
+    def missing() -> list[str]:
+        return [item.message for item in lint_text(source, options(context))
+                if item.rule == "citation/missing-bibliography-entry"]
+
+    errors = missing()
+    assert len(errors) == 2
+    assert "`@part-a1`" in errors[0] and "`@part-A12`" in errors[1]
+    bibliography.write_text(KNOWN_BIB.replace("FS86", "part-A1"))
+    assert "`@part-A1` requires `@FS86`" in missing()[0]
+
+
 def test_document_bibliography_metadata_is_read_relative_to_the_document(
     tmp_path: Path,
 ) -> None:

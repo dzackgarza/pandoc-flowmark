@@ -13,8 +13,9 @@ import glob
 import json
 import os
 import re
+import runpy
 from bisect import bisect_left
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, cast
@@ -2106,7 +2107,20 @@ def _tex_missing_resource(
 
 
 def _reference_data(context: RuleContext) -> Mapping[str, object]:
-    return _references(context)
+    cached = context.cache.get("authoring/references")
+    if cached is not None:
+        return _mapping(cached)
+    data = dict(_references(context))
+    root = Path.home() / ".pandoc/filters"
+    owner = record_path(root / "authoring.py")
+    if owner.is_file():
+        record_path(root / "authoring.json")
+        record_path(root / "citation-forms.json")
+        language = runpy.run_path(str(owner))
+        data.update(language["vocabulary"]())
+        context.cache["authoring/language"] = language
+    context.cache["authoring/references"] = data
+    return data
 
 
 def _reference_parts(key: str) -> tuple[str, str, str] | None:
@@ -2395,6 +2409,112 @@ def _citation_keys(context: RuleContext) -> frozenset[str] | None:
     return frozenset[str]().union(*(bibliography_keys(path) for path in paths))
 
 
+def _citation_forms() -> list[tuple[re.Pattern[str], str]]:
+    """Read Pandoc's authored-key patterns, tracking changes for the lint cache."""
+    path = record_path(Path.home() / ".pandoc" / "filters" / "citation-forms.json")
+    if not path.exists():
+        return []
+    catalog = cast(object, json.loads(path.read_text(encoding="utf-8")))
+    if not isinstance(catalog, list):
+        raise ValueError(f"{path}: expected a list of citation forms")
+    forms: list[tuple[re.Pattern[str], str]] = []
+    for item in cast(list[object], catalog):
+        form = _mapping(item)
+        pattern, key = form.get("pattern"), form.get("key")
+        if not isinstance(pattern, str) or not isinstance(key, str) or not key:
+            raise ValueError(f"{path}: each citation form needs a pattern and key")
+        forms.append((re.compile(pattern), key))
+    return forms
+
+
+def _term_registry(context: RuleContext, data: Mapping[str, object],
+                   language: dict[str, object]) -> dict[str, list[str]]:
+    """Prefer source declarations and replace this buffer's saved entries."""
+    cached = context.cache.get("authoring/terms")
+    if cached is not None:
+        return cast(dict[str, list[str]], cached)
+    registry = {k: list(_strings(v)) for k, v in _mapping(data.get("terms")).items()}
+    defining = set(_strings(list(cast(Iterable[str], language["DEFINING"]))))
+    classes = cast(dict[str, str], language["CLASS_NAMES"])
+    parse_forms = cast(Callable[[str], list[tuple[str, str | None]]], language["forms"])
+    for node in walk_pandoc(context.pandoc_document):
+        if node.get("t") != "Div":
+            continue
+        parts = node.get("c")
+        if not isinstance(parts, list) or not parts:
+            continue
+        attr = core.pandoc_attr(parts[0])
+        if not attr or not attr[0] or not defining.intersection(classes.get(c, c) for c in attr[1]):
+            continue
+        owner, _, properties = attr
+        declared = parse_forms(dict(properties).get("defines", ""))
+        selectors = registry.setdefault(owner, [])
+        if declared:
+            selectors.append("")
+            selectors.extend(selector for _, selector in dict.fromkeys(declared) if selector)
+    context.cache["authoring/terms"] = registry
+    return registry
+
+
+def _semantic_term_findings(
+    context: RuleContext, _options: Mapping[str, object],
+) -> list[RuleFinding]:
+    data = _reference_data(context)
+    language = cast(dict[str, object], context.cache.get("authoring/language", {}))
+    prefix = str(language.get("TERM_PREFIX", ""))
+    if not prefix or prefix not in context.text:
+        return []
+    uses = cast(Callable[[PandocJson], Iterable[tuple[PandocJson, str, str]]], language["term_uses"])
+    by_node: dict[int, list[tuple[str, str]]] = {}
+    for node, key, reason in uses(context.pandoc_document):
+        by_node.setdefault(id(node), []).append((key, reason))
+    if not by_node:
+        return []
+    registry = _term_registry(context, data, language)
+    findings: list[RuleFinding] = []
+    cursor = 0
+    for item in walk_pandoc(context.pandoc_document):
+        # The same spelling in a code example must not attract a diagnostic.
+        if item.get("t") in ("Code", "CodeBlock"):
+            content = item.get("c")
+            if isinstance(content, list) and isinstance(content[1], str) and prefix in content[1]:
+                start = context.text.find(content[1], cursor)
+                if start >= 0:
+                    cursor = start + len(content[1])
+        entries = by_node.get(id(item))
+        if not entries:
+            continue
+        cluster = _cite_source(item) if item.get("t") == "Cite" else ""
+        cluster_start = context.text.find(cluster, cursor) if cluster else -1
+        for key, reason in entries:
+            # Pandoc drops braces from the inline text of a bare citation.
+            spellings = ("@" + key, "@{" + key + "}")
+            positions = ((context.text.find(token, cursor), token) for token in spellings)
+            start, token = min((pair for pair in positions if pair[0] >= 0), default=(-1, ""))
+            if start < 0:
+                continue
+            cursor = start + len(token)
+            owner, separator, selector = key[len(prefix):].partition("/")
+            if not reason:
+                if not registry and "terms" not in data:
+                    reason = "term registry unavailable for this document"
+                elif owner not in registry:
+                    reason = "unknown defining block"
+                elif (separator and not selector) or selector not in registry[owner]:
+                    reason = "undeclared term form"
+                elif registry[owner].count(selector) > 1 or registry[owner].count("") > 1:
+                    reason = "ambiguous term form"
+            if reason:
+                # A forbidden cluster is one error in the whole citation group.
+                end = cursor
+                if cluster_start >= 0 and cluster_start <= start and cursor <= cluster_start + len(cluster):
+                    start, end = cluster_start, cluster_start + len(cluster)
+                findings.append(RuleFinding(
+                    "reference/semantic-term", "warning", f"@{key}: {reason}", start, end,
+                ))
+    return findings
+
+
 def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     """Rendered, `[@fig:a; @smith2020]` is "fig. 1, (Smith 2020)" and two
     adjacent brackets are "fig. 1 (Smith 2020)": both read as the figure
@@ -2403,6 +2523,10 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
     """
     data = _reference_data(context)
     citation_keys = _citation_keys(context) if rule == "citation/missing-bibliography-entry" else None
+    language = cast(dict[str, object], context.cache.get("authoring/language", {}))
+    prefix = str(language.get("TERM_PREFIX", ""))
+    forms = _citation_forms() if citation_keys is not None and not language else []
+    resolve = cast(Callable[[str], tuple[str, ...]], language.get("resolve"))
     findings: list[RuleFinding] = []
     cursor = 0
     for node in walk_pandoc(context.pandoc_document):
@@ -2411,6 +2535,11 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
         node_mapping = cast(Mapping[str, object], node)
         keys = _cite_items(node_mapping)
         cluster = _cite_source(node_mapping)
+        # Pandoc strips the braces from the inline text of bare @{key}.
+        if len(keys) == 1 and cluster == "@" + keys[0]:
+            braced = "@{" + keys[0] + "}"
+            positions = [(context.text.find(token, cursor), token) for token in (cluster, braced)]
+            cluster = min((pair for pair in positions if pair[0] >= 0), default=(-1, cluster))[1]
         start = context.text.find(cluster, cursor) if cluster else -1
         if start < 0 and cluster:
             start = context.text.find(cluster)
@@ -2420,6 +2549,7 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
         else:
             end = start + len(cluster)
             cursor = end
+        terms = [key for key in keys if prefix and key.startswith(prefix)]
         families = [_reference_family(key, data) for key in keys]
         supported = sum(family is not None for family in families)
         if rule == "citation/mixed-reference-types" and supported > 0 and supported < len(keys):
@@ -2447,7 +2577,12 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
             )
         if rule == "citation/missing-bibliography-entry" and citation_keys is not None:
             for key, family in zip(keys, families, strict=True):
-                if family is not None or key in citation_keys:
+                if key in terms:
+                    continue
+                work = resolve(key)[0] if language else next(
+                    (target for pattern, target in forms if pattern.fullmatch(key)), key
+                )
+                if family is not None or work in citation_keys:
                     continue
                 key_source = "@{" + key + "}"
                 relative = cluster.find(key_source)
@@ -2455,7 +2590,8 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
                     key_source = "@" + key
                     relative = cluster.find(key_source)
                 key_start = start if relative < 0 else start + relative
-                similar = _similar_names(key, citation_keys, frozenset())
+                # A missing work cannot be fixed by replacing an authored identifier.
+                similar = _similar_names(key, citation_keys, frozenset()) if work == key else []
                 braced = key_source.startswith("@{")
                 suggestions = (
                     tuple(
@@ -2472,7 +2608,11 @@ def _citation_findings(context: RuleContext, rule: str) -> list[RuleFinding]:
                     RuleFinding(
                         rule,
                         "error",
-                        f"`@{key}` is not in the bibliography." + _did_you_mean([f"@{name}" for name in similar]),
+                        (
+                            f"`@{key}` requires `@{work}`, which is not in the bibliography."
+                            if work != key
+                            else f"`@{key}` is not in the bibliography." + _did_you_mean([f"@{name}" for name in similar])
+                        ),
                         key_start,
                         key_start + (len(key_source) if relative >= 0 else 0),
                         suggestions=suggestions,
@@ -2757,6 +2897,12 @@ def register_authoring_rules(registry: RuleRegistry) -> None:
                 "citation/mixed-reference-types",
                 "One citation group holds both a cross-reference and a bibliography citation.",
                 check=_citation_check("citation/mixed-reference-types"),
+            ),
+            LintRule(
+                "reference/semantic-term",
+                "Check the declaration and display form of a semantic term.",
+                RuleLevel.ERROR,
+                _semantic_term_findings,
             ),
             LintRule(
                 "citation/missing-bibliography-entry",
