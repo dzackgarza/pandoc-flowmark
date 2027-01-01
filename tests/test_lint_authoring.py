@@ -714,6 +714,27 @@ def test_a_term_of_a_block_is_no_work_of_the_bibliography(tmp_path: Path) -> Non
     }
 
 
+def test_an_undefined_key_of_a_tex_command_is_replaced_alone() -> None:
+    source = "By \\cref{lem:a,thm:main-claim}.\n"
+    start = source.index("thm:main-claim")
+    context: dict[str, object] = {
+        "references": {
+            "reference_families": ["thm", "lem"],
+            "resolutions": {"lem:a": {"status": "resolved"}, "thm:main": {"status": "resolved"}, "thm:main-claim": {"status": "missing"}},
+            "snapshot": {
+                "definitions": [],
+                "occurrences": [
+                    {"key": "thm:main-claim", "family": "thm", "wrapper": {"before": "", "after": ""}, "range": {"from": start, "to": start + len("thm:main-claim")}},
+                ],
+            },
+        }
+    }
+    found = [item for item in lint_text(source, options(context)) if item.rule == "reference/missing-workspace-definition"]
+    assert [item.column - 1 for item in found] == [start]
+    assert found[0].message == "Undefined reference `thm:main-claim`. Did you mean `thm:main`?"
+    assert [fix.replacement for fix in found[0].suggestions] == ["thm:main"]
+
+
 def test_a_block_id_without_a_prefix_is_an_ordinary_anchor() -> None:
     source = "::: {.theorem #main-result}\nBody.\n:::\n\n::: {.theorem #thm:main}\nBody.\n:::\n"
     diagnostics = lint_text(source, options({"references": THEOREM_REFERENCES}))

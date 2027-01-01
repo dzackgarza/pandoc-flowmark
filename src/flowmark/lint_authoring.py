@@ -2372,13 +2372,15 @@ def _snapshot_rule_findings(context: RuleContext, rule: str) -> list[RuleFinding
             likely = sorted(cross_family) or [str(choice) for choice, _distance, _index in process.extract(key, candidates, scorer=OSA.distance, limit=3)]
             start, end = _range(occurrence.get("range"))
             # The text around the key in the source, as in `@{key}` and `@{term:key/selector}`.
+            # A key in a TeX command, such as `\cref{key}`, has an empty one.
             wrapper = _mapping(occurrence.get("wrapper"))
-            before, after = str(wrapper.get("before") or "@"), str(wrapper.get("after") or "")
+            before, after = str(wrapper.get("before", "@")), str(wrapper.get("after", ""))
+            sigil = "@" if before else ""
             findings.append(
                 RuleFinding(
                     rule,
                     "error",
-                    f"Undefined reference `@{key}`." + _did_you_mean([f"@{item}" for item in likely]),
+                    f"Undefined reference `{sigil}{key}`." + _did_you_mean([f"{sigil}{item}" for item in likely]),
                     start,
                     end,
                     suggestions=tuple(Suggestion(f"Use `{before}{item}{after}`", f"{before}{item}{after}") for item in likely),
